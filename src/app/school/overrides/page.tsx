@@ -13,11 +13,7 @@ export default function OverridesPage() {
   const router = useRouter()
 
   const [schoolId, setSchoolId] = useState<string | null>(null)
-  const [targetDate, setTargetDate] = useState(() => {
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    return tomorrow.toISOString().split('T')[0]
-  })
+  const [targetDate, setTargetDate] = useState<string>('')
 
   const [classes, setClasses] = useState<any[]>([])
   const [subjects, setSubjects] = useState<any[]>([])
@@ -30,7 +26,6 @@ export default function OverridesPage() {
   const [overrides, setOverrides] = useState<any[]>([])
   const [dateBellOverride, setDateBellOverride] = useState<string>('')
 
-  // Модальное окно редактирования ячейки
   const [editingCell, setEditingCell] = useState<{
     classId: string
     slot: number
@@ -48,7 +43,6 @@ export default function OverridesPage() {
   const [loading, setLoading] = useState(true)
   const [publishedToast, setPublishedToast] = useState(false)
 
-  // Вычисляем день недели (1=Пн .. 7=Вс) из выбранной даты
   function getDayOfWeek(dateStr: string) {
     const d = new Date(dateStr + 'T12:00:00')
     const day = d.getDay()
@@ -56,6 +50,7 @@ export default function OverridesPage() {
   }
 
   async function loadDateData(sid: string, dateStr: string) {
+    if (!dateStr) return
     const dayOfWeek = getDayOfWeek(dateStr)
 
     const { data: pubTpl } = await supabase
@@ -94,12 +89,17 @@ export default function OverridesPage() {
 
   useEffect(() => {
     async function init() {
+      const tomorrow = new Date()
+      tomorrow.setDate(tomorrow.getDate() + 1)
+      const initialDate = tomorrow.toISOString().split('T')[0]
+      setTargetDate(initialDate)
+
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return router.push('/auth')
       const { data: prof } = await supabase.from('profiles').select('*').eq('id', user.id).single()
       if (!prof?.school_id || !prof.roles?.includes('scheduler')) return router.push('/dashboard')
       setSchoolId(prof.school_id)
-      await loadDateData(prof.school_id, targetDate)
+      await loadDateData(prof.school_id, initialDate)
       setLoading(false)
     }
     init()
@@ -110,7 +110,6 @@ export default function OverridesPage() {
     if (schoolId) await loadDateData(schoolId, newDate)
   }
 
-  // Сохранение временного шаблона звонков на дату
   async function handleDateBellChange(tplId: string) {
     if (!schoolId) return
     setDateBellOverride(tplId)
@@ -171,7 +170,6 @@ export default function OverridesPage() {
     setTimeout(() => setPublishedToast(false), 3000)
   }
 
-  // Вычисляем свободные кабинеты на конкретный урок с учётом всех замен
   function getFreeRoomsForSlot(slot: number) {
     const busyRoomIds = new Set<string>()
 
@@ -202,7 +200,6 @@ export default function OverridesPage() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-6">
       <div className="max-w-[1400px] mx-auto space-y-4">
-        {/* Верхняя панель */}
         <div className="flex flex-wrap items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-4 rounded-2xl">
           <div className="flex flex-wrap items-center gap-4">
             <Link href="/school/builder" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
@@ -219,7 +216,6 @@ export default function OverridesPage() {
               />
             </div>
 
-            {/* Временный шаблон звонков */}
             <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-xl">
               <Clock className="w-4 h-4 text-amber-400" />
               <select
@@ -246,97 +242,97 @@ export default function OverridesPage() {
           </button>
         </div>
 
-        {/* Сетка расписания на дату + Колонка свободных кабинетов */}
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl">
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr>
-                  <th className="p-2 text-left text-slate-500 font-medium sticky left-0 bg-slate-900">№</th>
-                  {classes.map((c) => (
-                    <th key={c.id} className="p-2 border border-slate-800 bg-slate-950 text-slate-300 font-medium min-w-[120px]">
-                      {c.name}
-                    </th>
-                  ))}
-                  <th className="p-2 border border-slate-800 bg-slate-950 text-amber-300 font-medium min-w-[140px]">
-                    <span className="inline-flex items-center gap-1"><DoorOpen className="w-3.5 h-3.5" /> Свободные кабинеты</span>
+        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl overflow-x-auto">
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr>
+                <th className="p-2 border border-slate-800 bg-slate-950 w-12 text-slate-400">№</th>
+                {classes.map((c) => (
+                  <th key={c.id} className="p-2 border border-slate-800 bg-slate-950 text-slate-300 font-medium min-w-[120px]">
+                    {c.name}
                   </th>
-                </tr>
-              </thead>
-              <tbody>
-                {SLOTS.map((slot) => {
-                  const freeRooms = getFreeRoomsForSlot(slot)
-                  return (
-                    <tr key={slot}>
-                      <td className="p-2 text-slate-500 font-medium sticky left-0 bg-slate-900">{slot}</td>
-                      {classes.map((cls) => {
-                        const ovr = overrides.find((o) => o.class_id === cls.id && o.slot_number === slot)
-                        const slotEntries = baseEntries.filter((e) => {
-                          const c = cards.find((x) => x.id === e.card_id)
-                          return e.slot_number === slot && c?.class_ids.includes(cls.id)
-                        })
-                        const firstBaseCard = slotEntries.length ? cards.find((x) => x.id === slotEntries[0].card_id) : undefined
-                        const baseSubject = subjects.find((s) => s.id === firstBaseCard?.subject_id)
-                        const baseTeacher = teachers.find((t) => t.id === (firstBaseCard?.teacher_id))
-                        const overrideSubject = subjects.find((s) => s.id === ovr?.subject_id)
-                        const overrideTeacher = teachers.find((t) => t.id === ovr?.teacher_id)
+                ))}
+                <th className="p-2 border border-slate-800 bg-slate-950 text-amber-300 font-medium min-w-[140px]">
+                  <span className="inline-flex items-center gap-1">
+                    <DoorOpen className="w-3.5 h-3.5" /> Свободные кабинеты
+                  </span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {SLOTS.map((slot) => {
+                const freeRooms = getFreeRoomsForSlot(slot)
+                return (
+                  <tr key={slot}>
+                    <td className="p-2 border border-slate-800 bg-slate-900 text-slate-500 font-medium">{slot}</td>
+                    {classes.map((cls) => {
+                      const ovr = overrides.find((o) => o.class_id === cls.id && o.slot_number === slot)
+                      const slotEntries = baseEntries.filter((e) => {
+                        const c = cards.find((x) => x.id === e.card_id)
+                        return e.slot_number === slot && c?.class_ids.includes(cls.id)
+                      })
+                      const firstBaseCard = slotEntries.length
+                        ? cards.find((x) => x.id === slotEntries[0].card_id)
+                        : undefined
+                      const baseSubject = subjects.find((s) => s.id === firstBaseCard?.subject_id)
+                      const baseTeacher = teachers.find((t) => t.id === firstBaseCard?.teacher_id)
+                      const overrideSubject = subjects.find((s) => s.id === ovr?.subject_id)
+                      const overrideTeacher = teachers.find((t) => t.id === ovr?.teacher_id)
 
-                        return (
-                          <td
-                            key={`${cls.id}_${slot}`}
-                            onClick={() => openEditModal(cls.id, slot, firstBaseCard, ovr)}
-                            className="p-1.5 border border-slate-800 align-top h-20 cursor-pointer hover:bg-slate-800/40 transition group"
-                          >
-                            {ovr ? (
-                              ovr.action === 'cancel' ? (
-                                <div className="h-full flex flex-col items-center justify-center text-rose-400">
-                                  <Ban className="w-4 h-4" />
-                                  <span className="text-[10px] mt-1">Отменён</span>
-                                </div>
-                              ) : (
-                                <div className="h-full flex flex-col justify-center">
-                                  <div className="text-indigo-300 font-semibold truncate">{overrideSubject?.name || '—'}</div>
-                                  <div className="text-slate-400 text-[10px] truncate">{overrideTeacher?.full_name || '—'}</div>
-                                  <div className="text-amber-300/80 text-[10px] mt-0.5 inline-flex items-center gap-0.5">
-                                    <Edit3 className="w-2.5 h-2.5" /> Замена
-                                  </div>
-                                </div>
-                              )
-                            ) : slotEntries.length > 0 ? (
-                              <div className="h-full flex flex-col justify-center">
-                                <div className="text-slate-200 font-semibold truncate">{baseSubject?.name || '—'}</div>
-                                <div className="text-slate-500 text-[10px] truncate">{baseTeacher?.full_name || '—'}</div>
+                      return (
+                        <td
+                          key={`${cls.id}_${slot}`}
+                          onClick={() => openEditModal(cls.id, slot, firstBaseCard, ovr)}
+                          className="p-1.5 border border-slate-800 align-top h-20 cursor-pointer hover:bg-slate-800/40 transition group"
+                        >
+                          {ovr ? (
+                            ovr.action === 'cancel' ? (
+                              <div className="h-full flex flex-col items-center justify-center text-rose-400">
+                                <Ban className="w-4 h-4" />
+                                <span className="text-[10px] mt-1">Отменён</span>
                               </div>
                             ) : (
-                              <div className="h-full flex items-center justify-center text-slate-700 group-hover:text-slate-500">
-                                <Edit3 className="w-4 h-4 opacity-0 group-hover:opacity-100 transition" />
+                              <div className="h-full flex flex-col justify-center">
+                                <div className="text-indigo-300 font-semibold truncate">{overrideSubject?.name || '—'}</div>
+                                <div className="text-slate-400 text-[10px] truncate">{overrideTeacher?.full_name || '—'}</div>
+                                <div className="text-amber-300/80 text-[10px] mt-0.5 inline-flex items-center gap-0.5">
+                                  <Edit3 className="w-2.5 h-2.5" /> Замена
+                                </div>
                               </div>
-                            )}
-                          </td>
-                        )
-                      })}
-                      <td className="p-1.5 border border-slate-800 align-top h-20">
-                        <div className="flex flex-wrap gap-1">
-                          {freeRooms.length === 0 ? (
-                            <span className="text-slate-600 text-[10px]">—</span>
+                            )
+                          ) : slotEntries.length > 0 ? (
+                            <div className="h-full flex flex-col justify-center">
+                              <div className="text-slate-200 font-semibold truncate">{baseSubject?.name || '—'}</div>
+                              <div className="text-slate-500 text-[10px] truncate">{baseTeacher?.full_name || '—'}</div>
+                            </div>
                           ) : (
-                            freeRooms.map((r) => (
-                              <span key={r.id} className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[10px]">
-                                {r.name}
-                              </span>
-                            ))
+                            <div className="h-full flex items-center justify-center text-slate-700 group-hover:text-slate-500">
+                              <Edit3 className="w-4 h-4 opacity-0 group-hover:opacity-100 transition" />
+                            </div>
                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                      )
+                    })}
+                    <td className="p-1.5 border border-slate-800 align-top h-20">
+                      <div className="flex flex-wrap gap-1">
+                        {freeRooms.length === 0 ? (
+                          <span className="text-slate-600 text-[10px]">—</span>
+                        ) : (
+                          freeRooms.map((r) => (
+                            <span key={r.id} className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-[10px]">
+                              {r.name}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
 
-        {/* Модальное окно внесения замены */}
         {editingCell && (
           <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
             <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-5 shadow-2xl">
