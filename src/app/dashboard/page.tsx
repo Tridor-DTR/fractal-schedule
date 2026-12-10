@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Shield, CheckCircle, XCircle, LogOut, KeyRound, Building2, Copy, Check } from 'lucide-react'
+import { Shield, CheckCircle, XCircle, LogOut, KeyRound, Building2, Copy, Check, Eye, EyeOff, RefreshCw, Link2 } from 'lucide-react'
 
 export default function DashboardPage() {
   const supabase = createClient()
@@ -13,10 +13,17 @@ export default function DashboardPage() {
   const [school, setSchool] = useState<any>(null)
   const [allSchools, setAllSchools] = useState<any[]>([])
   const [inviteCode, setInviteCode] = useState('')
-  const [teacherPin, setTeacherPin] = useState('')
   const [msg, setMsg] = useState('')
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
+
+  const generateCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const part1 = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+    const part2 = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+    return `${part1}-${part2}`
+  }
 
   async function loadData() {
     const { data: { user } } = await supabase.auth.getUser()
@@ -53,13 +60,11 @@ export default function DashboardPage() {
     setMsg('')
     const { data, error } = await supabase.rpc('join_school_by_code', {
       p_code: inviteCode,
-      p_teacher_pin: teacherPin || null,
     })
     if (error || !data?.success) {
       setMsg(data?.error || error?.message || 'Ошибка активации')
     } else {
       setInviteCode('')
-      setTeacherPin('')
       loadData()
     }
   }
@@ -69,10 +74,21 @@ export default function DashboardPage() {
     loadData()
   }
 
+  async function handleRegenerateStudentCode() {
+    if (!school) return
+    const newCode = generateCode()
+    await supabase.from('schools').update({ student_invite_code: newCode }).eq('id', school.id)
+    loadData()
+  }
+
   function copyText(text: string, id: string) {
     navigator.clipboard.writeText(text)
     setCopiedId(id)
     setTimeout(() => setCopiedId(null), 2000)
+  }
+
+  function toggleReveal(id: string) {
+    setRevealedIds((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
   async function handleLogout() {
@@ -112,7 +128,7 @@ export default function DashboardPage() {
           </button>
         </div>
 
-        {/* Привязка к школе или инфо о текущей школе */}
+        {/* Текущая школа */}
         {school ? (
           <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl">
             <div className="flex items-center gap-2 text-indigo-400 text-sm font-medium mb-1">
@@ -123,16 +139,43 @@ export default function DashboardPage() {
             {profile?.roles?.includes('scheduler') && (
               <div className="mt-4 p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-xs text-slate-400">Общий инвайт-код для учеников и родителей:</div>
-                  <div className="font-mono text-lg font-bold text-emerald-400">{school.student_invite_code}</div>
+                  <div className="text-xs text-slate-400 mb-1">Код доступа для учеников и родителей:</div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="font-mono text-lg font-bold tracking-wider text-emerald-400">
+                      {revealedIds['student'] ? school.student_invite_code : '••••-••••'}
+                    </span>
+                    <button
+                      onClick={() => toggleReveal('student')}
+                      title={revealedIds['student'] ? 'Скрыть код' : 'Показать код'}
+                      className="p-1.5 text-slate-400 hover:text-white bg-slate-900 rounded-lg"
+                    >
+                      {revealedIds['student'] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
-                <button
-                  onClick={() => copyText(school.student_invite_code, 'student')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs"
-                >
-                  {copiedId === 'student' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedId === 'student' ? 'Скопировано' : 'Копировать код'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => copyText(school.student_invite_code, 'student')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs"
+                  >
+                    {copiedId === 'student' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedId === 'student' ? 'Скопировано' : 'Код'}
+                  </button>
+                  <button
+                    onClick={() => copyText(`${window.location.origin}/auth?code=${school.student_invite_code}`, 'link')}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs"
+                  >
+                    {copiedId === 'link' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5" />}
+                    {copiedId === 'link' ? 'Ссылка скопирована' : 'Ссылка'}
+                  </button>
+                  <button
+                    onClick={handleRegenerateStudentCode}
+                    title="Сгенерировать новый код (старый перестанет работать)"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 rounded-lg text-xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Обновить
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -142,21 +185,15 @@ export default function DashboardPage() {
               <KeyRound className="w-5 h-5 text-indigo-400" /> Привязка к школе
             </h2>
             <p className="text-sm text-slate-400 mb-4">
-              Введите код школы или код активации Главного составителя, чтобы открыть доступ к расписанию.
+              Введите ваш код приглашения, чтобы открыть доступ к расписанию.
             </p>
             <form onSubmit={handleJoinSchool} className="space-y-3">
               <input
                 required
-                placeholder="FRACTAL-XXXX или ADMIN-XXXX"
+                placeholder="XXXX-XXXX"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm uppercase"
-              />
-              <input
-                placeholder="PIN учителя (если вы учитель)"
-                value={teacherPin}
-                onChange={(e) => setTeacherPin(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm uppercase"
+                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono tracking-wider uppercase"
               />
               {msg && <p className="text-sm text-red-400">{msg}</p>}
               <button type="submit" className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-sm font-semibold">
@@ -181,7 +218,13 @@ export default function DashboardPage() {
                       Email: {s.contact_email} • Тел: {s.director_phone}
                     </div>
                     <div className="text-xs font-mono text-indigo-300 mt-1.5 flex items-center gap-2">
-                      Код составителя: <span className="bg-slate-900 px-2 py-0.5 rounded">{s.admin_activation_code}</span>
+                      Код доступа:
+                      <span className="bg-slate-900 px-2 py-0.5 rounded tracking-wider">
+                        {revealedIds[s.id] ? s.admin_activation_code : '••••-••••'}
+                      </span>
+                      <button onClick={() => toggleReveal(s.id)} className="text-slate-400 hover:text-white">
+                        {revealedIds[s.id] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
                       <button onClick={() => copyText(s.admin_activation_code, s.id)} className="text-slate-400 hover:text-white">
                         {copiedId === s.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>

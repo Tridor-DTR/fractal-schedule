@@ -4,19 +4,19 @@ import { useState, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { Calendar, KeyRound, UserCheck, ArrowLeft } from 'lucide-react'
+import { Calendar, KeyRound, ArrowLeft } from 'lucide-react'
 
 function AuthForm() {
   const supabase = createClient()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [isRegister, setIsRegister] = useState(searchParams.get('mode') === 'register')
+  const urlCode = searchParams.get('code') || ''
+  const [isRegister, setIsRegister] = useState(searchParams.get('mode') === 'register' || Boolean(urlCode))
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
-  const [inviteCode, setInviteCode] = useState('')
-  const [teacherPin, setTeacherPin] = useState('')
+  const [inviteCode, setInviteCode] = useState(urlCode)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -41,7 +41,6 @@ function AuthForm() {
       if (inviteCode.trim()) {
         const { data: joinRes, error: rpcError } = await supabase.rpc('join_school_by_code', {
           p_code: inviteCode,
-          p_teacher_pin: teacherPin || null,
         })
 
         if (rpcError || !joinRes?.success) {
@@ -78,7 +77,7 @@ function AuthForm() {
         </div>
         <p className="text-sm text-slate-400 mb-6">
           {isRegister
-            ? 'Создайте аккаунт и введите код вашего учебного заведения'
+            ? 'Создайте аккаунт и введите ваш код приглашения'
             : 'Введите данные учётной записи для доступа к расписанию'}
         </p>
 
@@ -113,8 +112,8 @@ function AuthForm() {
             <input
               required
               type="password"
-              minLength={6}
-              placeholder="Минимум 6 символов"
+              minLength={8}
+              placeholder="Минимум 8 символов"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm focus:outline-none focus:border-indigo-500"
@@ -122,29 +121,16 @@ function AuthForm() {
           </div>
 
           {isRegister && (
-            <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
-              <div>
-                <label className="flex items-center gap-1.5 text-xs font-medium text-indigo-300 mb-1">
-                  <KeyRound className="w-3.5 h-3.5" /> Код школы или код составителя
-                </label>
-                <input
-                  placeholder="FRACTAL-XXXX или ADMIN-XXXX"
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-sm uppercase focus:outline-none focus:border-indigo-500"
-                />
-              </div>
-              <div>
-                <label className="flex items-center gap-1.5 text-xs font-medium text-slate-400 mb-1">
-                  <UserCheck className="w-3.5 h-3.5" /> Персональный PIN учителя (если вы учитель)
-                </label>
-                <input
-                  placeholder="Например: T-4920 (необязательно)"
-                  value={teacherPin}
-                  onChange={(e) => setTeacherPin(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-sm uppercase focus:outline-none focus:border-indigo-500"
-                />
-              </div>
+            <div>
+              <label className="flex items-center gap-1.5 text-xs font-medium text-indigo-300 mb-1">
+                <KeyRound className="w-3.5 h-3.5" /> Код приглашения
+              </label>
+              <input
+                placeholder="XXXX-XXXX"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm font-mono tracking-wider uppercase focus:outline-none focus:border-indigo-500"
+              />
             </div>
           )}
 

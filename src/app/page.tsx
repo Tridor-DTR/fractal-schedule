@@ -19,8 +19,12 @@ export default function HomePage() {
     director_phone: '',
   })
 
-  const generateCode = (prefix: string) =>
-    `${prefix}-${Math.random().toString(36).substring(2, 6).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`
+  const generateCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+    const part1 = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+    const part2 = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+    return `${part1}-${part2}`
+  }
 
   async function handleSchoolRequest(e: React.FormEvent) {
     e.preventDefault()
@@ -32,8 +36,8 @@ export default function HomePage() {
       city: form.city,
       contact_email: form.contact_email,
       director_phone: form.director_phone,
-      admin_activation_code: generateCode('ADMIN'),
-      student_invite_code: generateCode('FRACTAL'),
+      admin_activation_code: generateCode(),
+      student_invite_code: generateCode(),
     })
 
     setLoading(false)
