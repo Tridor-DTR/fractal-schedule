@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Shield, CheckCircle, XCircle, LogOut, KeyRound, Building2, Copy, Check, Eye, EyeOff, RefreshCw, Link2, Settings } from 'lucide-react'
+import { Shield, CheckCircle, XCircle, LogOut, KeyRound, Building2, Copy, Check, Eye, EyeOff, RefreshCw, Link2, Settings, CalendarRange } from 'lucide-react'
 
 export default function DashboardPage() {
   const supabase = createClient()
@@ -138,12 +138,18 @@ export default function DashboardPage() {
             <h2 className="text-2xl font-bold">{school.name} ({school.city})</h2>
 
             {profile?.roles?.includes('scheduler') && (
-              <div className="mt-4">
+              <div className="mt-4 flex flex-wrap gap-3">
                 <Link
                   href="/school/manage"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-sm font-semibold rounded-xl transition"
+                >
+                  <Settings className="w-4 h-4 text-indigo-400" /> Справочники и звонки
+                </Link>
+                <Link
+                  href="/school/builder"
                   className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-indigo-600/20"
                 >
-                  <Settings className="w-4 h-4" /> Управление справочниками и звонками
+                  <CalendarRange className="w-4 h-4" /> Конструктор расписания
                 </Link>
               </div>
             )}	
