@@ -1,10 +1,13 @@
 'use client'
 
-import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { Shield, CheckCircle, XCircle, LogOut, KeyRound, Building2, Copy, Check, Eye, EyeOff, RefreshCw, Link2, Settings, CalendarRange } from 'lucide-react'
+import {
+  Shield, CheckCircle, XCircle, LogOut, KeyRound, Building2,
+  Copy, Check, Eye, EyeOff, RefreshCw, Link2, Settings, CalendarRange, Calendar
+} from 'lucide-react'
 
 export default function DashboardPage() {
   const supabase = createClient()
@@ -137,25 +140,34 @@ export default function DashboardPage() {
             </div>
             <h2 className="text-2xl font-bold">{school.name} ({school.city})</h2>
 
-            {profile?.roles?.includes('scheduler') && (
-              <div className="mt-4 flex flex-wrap gap-3">
-                <Link
-                  href="/school/manage"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-sm font-semibold rounded-xl transition"
-                >
-                  <Settings className="w-4 h-4 text-indigo-400" /> Справочники и звонки
-                </Link>
-                <Link
-                  href="/school/builder"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-indigo-600/20"
-                >
-                  <CalendarRange className="w-4 h-4" /> Конструктор расписания
-                </Link>
-              </div>
-            )}	
+            <div className="mt-4 flex flex-wrap gap-3">
+              <Link
+                href="/schedule"
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold rounded-xl transition shadow-lg shadow-emerald-600/20"
+              >
+                <Calendar className="w-4 h-4" /> Открыть расписание
+              </Link>
+
+              {profile?.roles?.includes('scheduler') && (
+                <>
+                  <Link
+                    href="/school/manage"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white text-sm font-semibold rounded-xl transition"
+                  >
+                    <Settings className="w-4 h-4 text-indigo-400" /> Справочники и звонки
+                  </Link>
+                  <Link
+                    href="/school/builder"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold rounded-xl transition"
+                  >
+                    <CalendarRange className="w-4 h-4" /> Конструктор расписания
+                  </Link>
+                </>
+              )}
+            </div>
 
             {profile?.roles?.includes('scheduler') && (
-              <div className="mt-4 p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="mt-5 p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-xs text-slate-400 mb-1">Код доступа для учеников и родителей:</div>
                   <div className="flex items-center gap-2.5">
@@ -188,7 +200,7 @@ export default function DashboardPage() {
                   </button>
                   <button
                     onClick={handleRegenerateStudentCode}
-                    title="Сгенерировать новый код (старый перестанет работать)"
+                    title="Сгенерировать новый код"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 rounded-lg text-xs"
                   >
                     <RefreshCw className="w-3.5 h-3.5" /> Обновить
