@@ -137,10 +137,18 @@ export default function SchoolManagePage() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 md:p-8">
       <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-sm text-slate-400 hover:text-white">
             <ArrowLeft className="w-4 h-4" /> В личный кабинет
           </Link>
+          <div className="flex gap-2">
+            <Link href="/school/teachers" className="px-3.5 py-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-medium">
+              Учителя и доступность →
+            </Link>
+            <Link href="/school/bells" className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-xs font-medium">
+              Звонки →
+            </Link>
+          </div>
         </div>
 
         <div>
