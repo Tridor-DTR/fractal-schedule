@@ -4,7 +4,8 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { ArrowLeft, Plus, Trash2, AlertTriangle, CheckCircle2, GripVertical, Send } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, AlertTriangle, CheckCircle2, GripVertical, Send, Sparkles } from 'lucide-react'
+import AutoGeneratorModal from '@/components/AutoGeneratorModal'
 
 const DAYS = [
   { id: 1, label: 'Понедельник' },
@@ -33,6 +34,27 @@ export default function ScheduleBuilderPage() {
   const [selectedDay, setSelectedDay] = useState(1)
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+
+  const [showAutoGen, setShowAutoGen] = useState(false)
+
+  async function handleApplyGenerated(generated: any[], clearExisting: boolean) {
+    if (!template || !schoolId) return
+    if (clearExisting) {
+      await supabase.from('schedule_entries').delete().eq('template_id', template.id)
+    }
+    if (generated.length > 0) {
+      await supabase.from('schedule_entries').insert(
+        generated.map((g) => ({
+          template_id: template.id,
+          card_id: g.card_id,
+          day_of_week: g.day_of_week,
+          slot_number: g.slot_number,
+        }))
+      )
+    }
+    await loadAll(schoolId)
+  }
+
 
   // Форма новой карточки
   const [cardForm, setCardForm] = useState({
@@ -243,6 +265,13 @@ export default function ScheduleBuilderPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowAutoGen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/20"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> Автогенератор
+            </button>
+
             <Link
               href="/school/overrides"
               className="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-semibold"
@@ -332,6 +361,19 @@ export default function ScheduleBuilderPage() {
                   onChange={(e) => setCardForm({ ...cardForm, hours_per_week: Number(e.target.value) })}
                   className="w-full bg-transparent text-center focus:outline-none text-sm"
                 />
+              </div>
+
+              <div
+                onClick={() => setCardForm({ ...cardForm, prefer_paired: !cardForm.prefer_paired })}
+                className="flex items-center gap-2 text-xs text-slate-300 px-1 py-1 cursor-pointer select-none"
+              >
+                <input
+                  type="checkbox"
+                  checked={cardForm.prefer_paired}
+                  onChange={() => {}}
+                  className="accent-indigo-500 pointer-events-none"
+                />
+                <span>Желательна пара (2 урока подряд)</span>
               </div>
 
               <button type="submit" className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-1">
@@ -541,6 +583,16 @@ export default function ScheduleBuilderPage() {
                   ))}
                 </tbody>
               </table>
+      <AutoGeneratorModal
+        open={showAutoGen}
+        onClose={() => setShowAutoGen(false)}
+        subjects={subjects}
+        teachers={teachers}
+        cards={cards}
+        entries={entries}
+        onApply={handleApplyGenerated}
+      />
+
             </div>
           </div>
         </div>
