@@ -1,15 +1,11 @@
 'use client'
 
-import { useEffect, useState, useRef } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import AppShell from '@/components/AppShell'
 import ScheduleToolbar, { ThemeConfig, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
 import { FilterCondition, evaluateFilterChain } from '@/lib/filterEngine'
-import {
-  Pin, Plus, X, ChevronLeft, ChevronRight,
-  Ban, LayoutGrid, User, Users, ArrowLeft, RefreshCw
-} from 'lucide-react'
 
 const DAY_NAMES: Record<number, string> = {
   1: 'Понедельник',
@@ -20,12 +16,21 @@ const DAY_NAMES: Record<number, string> = {
   6: 'Суббота',
   7: 'Воскресенье',
 }
-const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8]
+
+const MONTHS_GENITIVE = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+]
+
+const SLOTS = Array.from({ length: 8 }, (_, i) => i + 1)
+const WEEK_DAYS = Array.from({ length: 6 }, (_, i) => i + 1)
 
 type PinnedTarget = {
   type: 'class' | 'teacher'
   id: string
   label: string
+  schoolId?: string
+  schoolName?: string
 }
 
 export default function ScheduleViewerPage() {
@@ -49,6 +54,8 @@ export default function ScheduleViewerPage() {
 
   const [selectedDate, setSelectedDate] = useState<string>('')
   const [activeTab, setActiveTab] = useState<'all' | number>(0)
+  const [periodMode, setPeriodMode] = useState<'day' | 'week'>('day')
+  const [weekSchoolDay, setWeekSchoolDay] = useState<number>(1)
   const [pinnedTargets, setPinnedTargets] = useState<PinnedTarget[]>([])
   const [showPinModal, setShowPinModal] = useState(false)
   const [nowMinutes, setNowMinutes] = useState<number>(0)
@@ -61,11 +68,22 @@ export default function ScheduleViewerPage() {
   const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEMES.dark.config)
 
   const versionRef = useRef<number | null>(null)
+  const loadedSchoolIdRef = useRef<string | null>(null)
 
   function getDayOfWeek(dateStr: string) {
     const d = new Date(dateStr + 'T12:00:00')
     const day = d.getDay()
     return day === 0 ? 7 : day
+  }
+
+  function formatFullDate(dateStr: string) {
+    if (!dateStr) return { weekday: '', dateText: '' }
+    const d = new Date(dateStr + 'T12:00:00')
+    const dow = getDayOfWeek(dateStr)
+    return {
+      weekday: DAY_NAMES[dow],
+      dateText: `${d.getDate()} ${MONTHS_GENITIVE[d.getMonth()]} ${d.getFullYear()}`,
+    }
   }
 
   function timeToMinutes(t: string) {
@@ -83,6 +101,7 @@ export default function ScheduleViewerPage() {
   }
 
   async function loadSchoolData(sid: string, userProfile: any, initialLoad = false) {
+    loadedSchoolIdRef.current = sid
     const { data: sch } = await supabase.from('schools').select('*').eq('id', sid).single()
     setSchool(sch)
     versionRef.current = sch?.schedule_version ?? 1
@@ -128,11 +147,18 @@ export default function ScheduleViewerPage() {
 
     let pins: PinnedTarget[] = Array.isArray(userProfile.pinned_targets) ? userProfile.pinned_targets : []
     if (pins.length === 0) {
-      const myTeacher = allTeachers.find((t) => t.user_id === userProfile.id)
+      const myTeacher = allTeachers.find((t) => t.user_id === userProfile.id || t.id === userProfile.teacher_id)
       if (myTeacher) {
-        pins = [{ type: 'teacher', id: myTeacher.id, label: 'Мои уроки' }]
+        pins.push({ type: 'teacher', id: myTeacher.id, label: 'Мои уроки', schoolId: sid, schoolName: sch?.name })
+        if (userProfile.lead_class_id) {
+          const leadCls = allClasses.find((c) => c.id === userProfile.lead_class_id)
+          if (leadCls) {
+            pins.push({ type: 'class', id: leadCls.id, label: `Класс ${leadCls.name}`, schoolId: sid, schoolName: sch?.name })
+          }
+        }
       } else if (allClasses.length > 0) {
-        pins = [{ type: 'class', id: allClasses[0].id, label: allClasses[0].name }]
+        const defCls = allClasses.find((c) => c.id === userProfile.lead_class_id) || allClasses[0]
+        pins.push({ type: 'class', id: defCls.id, label: defCls.name, schoolId: sid, schoolName: sch?.name })
       }
       if (pins.length > 0) {
         await supabase.from('profiles').update({ pinned_targets: pins }).eq('id', userProfile.id)
@@ -177,6 +203,8 @@ export default function ScheduleViewerPage() {
       }
 
       setSelectedDate(startDate)
+      const startDow = getDayOfWeek(startDate)
+      setWeekSchoolDay(startDow <= 6 ? startDow : 1)
       await loadDateOverrides(sid, startDate)
     }
   }
@@ -221,6 +249,25 @@ export default function ScheduleViewerPage() {
     return () => clearInterval(poll)
   }, [school?.id, selectedDate, profile])
 
+  async function handleSelectTab(tab: 'all' | number) {
+    setActiveTab(tab)
+    if (typeof tab === 'number') {
+      const target = pinnedTargets[tab]
+      const targetSchoolId = target?.schoolId || profile?.school_id
+      if (targetSchoolId && targetSchoolId !== loadedSchoolIdRef.current) {
+        setLoading(true)
+        await loadSchoolData(targetSchoolId, profile, false)
+        if (selectedDate) await loadDateOverrides(targetSchoolId, selectedDate)
+        setLoading(false)
+      }
+    } else if (profile?.school_id && profile.school_id !== loadedSchoolIdRef.current) {
+      setLoading(true)
+      await loadSchoolData(profile.school_id, profile, false)
+      if (selectedDate) await loadDateOverrides(profile.school_id, selectedDate)
+      setLoading(false)
+    }
+  }
+
   async function handleSaveTheme(newTheme: ThemeConfig) {
     setTheme(newTheme)
     if (profile?.id) {
@@ -241,7 +288,8 @@ export default function ScheduleViewerPage() {
     if (!profile) return
     const exists = pinnedTargets.some((p) => p.type === target.type && p.id === target.id)
     if (exists) return setShowPinModal(false)
-    const updated = [...pinnedTargets, target]
+    const enriched: PinnedTarget = { ...target, schoolId: school?.id, schoolName: school?.name }
+    const updated = [...pinnedTargets, enriched]
     setPinnedTargets(updated)
     setActiveTab(updated.length - 1)
     setShowPinModal(false)
@@ -256,10 +304,10 @@ export default function ScheduleViewerPage() {
     await supabase.from('profiles').update({ pinned_targets: updated }).eq('id', profile.id)
   }
 
-  function getSlotTime(classId: string, slotNum: number) {
-    const dow = getDayOfWeek(selectedDate)
+  function getSlotTime(classId: string, slotNum: number, dowOverride?: number) {
+    const dow = dowOverride || getDayOfWeek(selectedDate)
     const tplId =
-      dateBellOverride ||
+      (!dowOverride ? dateBellOverride : null) ||
       bellAssignments.find((a) => a.class_id === classId && a.day_of_week === dow)?.bell_template_id
     const tpl = bellTemplates.find((b) => b.id === tplId)
     return tpl?.slots?.find((s: any) => s.type === 'lesson' && Number(s.number) === slotNum)
@@ -272,13 +320,45 @@ export default function ScheduleViewerPage() {
     return nowMinutes >= start && nowMinutes <= end
   }
 
-  const fontClass =
-    theme.font === 'mono' ? 'font-mono' : theme.font === 'serif' ? 'font-serif' : 'font-sans'
+  function getDayItemsForPin(pin: PinnedTarget, dow: number, slot: number, useDateOverrides: boolean) {
+    let items: any[] = []
+    if (pin.type === 'class') {
+      const ovr = useDateOverrides ? overrides.find((o) => o.class_id === pin.id && o.slot_number === slot) : null
+      if (ovr) {
+        items = [{ isOverride: true, targetClassId: pin.id, ...ovr }]
+      } else {
+        items = baseEntries
+          .filter((e) => {
+            const c = cards.find((x) => x.id === e.card_id)
+            return e.day_of_week === dow && e.slot_number === slot && c?.class_ids.includes(pin.id)
+          })
+          .map((e) => ({ isOverride: false, entry: e, card: cards.find((x) => x.id === e.card_id) }))
+      }
+    } else {
+      classes.forEach((cls) => {
+        const ovr = useDateOverrides ? overrides.find((o) => o.class_id === cls.id && o.slot_number === slot) : null
+        if (ovr) {
+          if (ovr.action !== 'cancel' && ovr.teacher_id === pin.id) {
+            items.push({ isOverride: true, targetClassId: cls.id, className: cls.name, ...ovr })
+          }
+        } else {
+          baseEntries.forEach((e) => {
+            const c = cards.find((x) => x.id === e.card_id)
+            const tId = e.override_teacher_id || c?.teacher_id
+            if (e.day_of_week === dow && e.slot_number === slot && c?.class_ids.includes(cls.id) && tId === pin.id) {
+              items.push({ isOverride: false, className: cls.name, entry: e, card: c })
+            }
+          })
+        }
+      })
+    }
+    return items
+  }
 
   if (loading) {
     return (
       <div
-        className={`min-h-screen flex items-center justify-center ${fontClass}`}
+        className="min-h-screen flex items-center justify-center"
         style={{ backgroundColor: theme.bg, color: theme.text }}
       >
         Загрузка расписания...
@@ -289,495 +369,664 @@ export default function ScheduleViewerPage() {
   const currentDow = getDayOfWeek(selectedDate)
   const currentPin = typeof activeTab === 'number' ? pinnedTargets[activeTab] : null
   const hasFilters = filters.length > 0
+  const dateInfo = formatFullDate(selectedDate)
+  const isToday = selectedDate === todayStr
+  const isArchive = selectedDate < todayStr
+
+  // 1. Рендер чистого печатного листа А4 через React.createElement
+  let printTableNode: React.ReactNode = null
+  if (currentPin && periodMode === 'day') {
+    const thead = React.createElement(
+      'thead',
+      null,
+      React.createElement(
+        'tr',
+        null,
+        ['№', 'Время', 'Предмет', 'Учитель / Класс', 'Каб.', 'Статус'].map((col) =>
+          React.createElement('th', { key: col, className: 'border border-black p-1.5 bg-slate-200 text-left' }, col)
+        )
+      )
+    )
+    const tbodyRows: React.ReactNode[] = []
+    SLOTS.forEach((slot) => {
+      const items = getDayItemsForPin(currentPin, currentDow, slot, true)
+      const st = currentPin.type === 'class' ? getSlotTime(currentPin.id, slot) : undefined
+      items.forEach((it, idx) => {
+        const subId = it.isOverride ? it.subject_id : it.card?.subject_id
+        const tchId = it.isOverride ? it.teacher_id : (it.entry?.override_teacher_id || it.card?.teacher_id)
+        const rmId = it.isOverride ? it.room_id : (it.entry?.override_room_id || it.card?.room_id)
+        tbodyRows.push(
+          React.createElement(
+            'tr',
+            { key: `${slot}_${idx}` },
+            React.createElement('td', { className: 'border border-black p-1.5 text-center font-bold' }, slot),
+            React.createElement('td', { className: 'border border-black p-1.5 text-center' }, st ? `${st.start}–${st.end}` : '—'),
+            React.createElement('td', { className: 'border border-black p-1.5 font-semibold' }, subjects.find((s) => s.id === subId)?.name || '—'),
+            React.createElement('td', { className: 'border border-black p-1.5' }, currentPin.type === 'teacher' ? it.className : teachers.find((t) => t.id === tchId)?.full_name || '—'),
+            React.createElement('td', { className: 'border border-black p-1.5 text-center' }, rooms.find((r) => r.id === rmId)?.name || '—'),
+            React.createElement('td', { className: 'border border-black p-1.5 text-center' }, it.isOverride ? (it.action === 'cancel' ? 'ОТМЕНЁН' : 'ЗАМЕНА') : '')
+          )
+        )
+      })
+    })
+    printTableNode = React.createElement('table', { className: 'w-full border-collapse text-xs' }, thead, React.createElement('tbody', null, tbodyRows))
+  } else if (currentPin && periodMode === 'week') {
+    const thead = React.createElement(
+      'thead',
+      null,
+      React.createElement(
+        'tr',
+        null,
+        React.createElement('th', { className: 'border border-black p-1 bg-slate-200 w-8' }, '№'),
+        WEEK_DAYS.map((d) => React.createElement('th', { key: d, className: 'border border-black p-1 bg-slate-200' }, DAY_NAMES[d]))
+      )
+    )
+    const tbodyRows = SLOTS.slice(0, 7).map((slot) =>
+      React.createElement(
+        'tr',
+        { key: slot },
+        React.createElement('td', { className: 'border border-black p-1 text-center font-bold' }, slot),
+        WEEK_DAYS.map((d) => {
+          const items = getDayItemsForPin(currentPin, d, slot, false)
+          return React.createElement(
+            'td',
+            { key: d, className: 'border border-black p-1 align-top' },
+            items.map((it, idx) => {
+              const sub = subjects.find((s) => s.id === it.card?.subject_id)
+              const rm = rooms.find((r) => r.id === (it.entry?.override_room_id || it.card?.room_id))
+              return React.createElement('div', { key: idx }, `${sub?.name || ''} ${rm ? '(' + rm.name + ')' : ''}`)
+            })
+          )
+        })
+      )
+    )
+    printTableNode = React.createElement('table', { className: 'w-full border-collapse text-[11px]' }, thead, React.createElement('tbody', null, tbodyRows))
+  } else {
+    const targetDow = periodMode === 'week' ? weekSchoolDay : currentDow
+    const thead = React.createElement(
+      'thead',
+      null,
+      React.createElement(
+        'tr',
+        null,
+        React.createElement('th', { className: 'border border-black p-1 bg-slate-200 w-8' }, '№'),
+        classes.map((c) => React.createElement('th', { key: c.id, className: 'border border-black p-1 bg-slate-200' }, c.name))
+      )
+    )
+    const tbodyRows = SLOTS.slice(0, 7).map((slot) =>
+      React.createElement(
+        'tr',
+        { key: slot },
+        React.createElement('td', { className: 'border border-black p-1 text-center font-bold' }, slot),
+        classes.map((cls) => {
+          const entries = baseEntries.filter((e) => {
+            const c = cards.find((x) => x.id === e.card_id)
+            return e.day_of_week === targetDow && e.slot_number === slot && c?.class_ids.includes(cls.id)
+          })
+          return React.createElement(
+            'td',
+            { key: cls.id, className: 'border border-black p-1 align-top' },
+            entries.map((e) => {
+              const c = cards.find((x) => x.id === e.card_id)
+              const sub = subjects.find((s) => s.id === c?.subject_id)
+              const rm = rooms.find((r) => r.id === (e.override_room_id || c?.room_id))
+              return React.createElement('div', { key: e.id }, `${sub?.name || ''} ${rm ? '(' + rm.name + ')' : ''}`)
+            })
+          )
+        })
+      )
+    )
+    printTableNode = React.createElement('table', { className: 'w-full border-collapse text-[10px]' }, thead, React.createElement('tbody', null, tbodyRows))
+  }
+
+  // 2. Рендер общей экранной таблицы школы через React.createElement
+  const schoolGridHead = React.createElement(
+    'thead',
+    null,
+    React.createElement(
+      'tr',
+      null,
+      React.createElement('th', { className: 'p-2 border border-slate-500/25 bg-black/20 w-12 opacity-75' }, '№'),
+      classes.map((c) =>
+        React.createElement('th', { key: c.id, className: 'p-2 border border-slate-500/25 bg-black/20 font-medium min-w-[125px]' }, c.name)
+      )
+    )
+  )
+
+  const schoolGridBody = React.createElement(
+    'tbody',
+    null,
+    SLOTS.map((slot) => {
+      const targetDow = periodMode === 'week' ? weekSchoolDay : currentDow
+      const useOvr = periodMode === 'day'
+      return React.createElement(
+        'tr',
+        { key: slot },
+        React.createElement('td', { className: 'p-2 border border-slate-500/25 bg-black/10 opacity-70 font-medium text-center' }, slot),
+        classes.map((cls) => {
+          const ovr = useOvr ? overrides.find((o) => o.class_id === cls.id && o.slot_number === slot) : null
+          const cellEntries = baseEntries.filter((e) => {
+            const c = cards.find((x) => x.id === e.card_id)
+            return e.day_of_week === targetDow && e.slot_number === slot && c?.class_ids.includes(cls.id)
+          })
+
+          if (ovr) {
+            const matched = evaluateFilterChain(filters, {
+              teacherId: ovr.teacher_id,
+              roomId: ovr.room_id,
+              subjectId: ovr.subject_id,
+              classIds: [cls.id],
+            })
+            if (hasFilters && hideUnmatched && !matched) {
+              return React.createElement('td', { key: `${cls.id}_${slot}`, className: 'p-1.5 border border-slate-500/25 align-top h-20 text-center opacity-25' }, '—')
+            }
+            const fCls = hasFilters ? (matched ? 'ring-2 ring-amber-400 rounded-lg p-1' : 'opacity-25 grayscale') : ''
+            return React.createElement(
+              'td',
+              { key: `${cls.id}_${slot}`, className: 'p-1.5 border border-slate-500/25 align-top h-20' },
+              ovr.action === 'cancel'
+                ? React.createElement('div', { className: `text-rose-400 text-[10px] ${fCls}` }, '🚫 Отменён')
+                : React.createElement(
+                    'div',
+                    { className: fCls },
+                    React.createElement('div', { className: 'font-semibold truncate', style: { color: theme.accent } }, subjects.find((s) => s.id === ovr.subject_id)?.name || '—'),
+                    React.createElement('div', { className: 'opacity-75 text-[10px] truncate' }, teachers.find((t) => t.id === ovr.teacher_id)?.full_name || '—'),
+                    React.createElement('div', { className: 'text-amber-400 text-[10px]' }, 'Замена')
+                  )
+            )
+          }
+
+          const filteredEntries = cellEntries
+            .map((entry) => {
+              const card = cards.find((x) => x.id === entry.card_id)
+              const matched = evaluateFilterChain(filters, {
+                teacherId: entry.override_teacher_id || card?.teacher_id,
+                roomId: entry.override_room_id || card?.room_id,
+                subjectId: card?.subject_id,
+                classIds: card?.class_ids || [cls.id],
+              })
+              return { entry, card, matched }
+            })
+            .filter((item) => !(hasFilters && hideUnmatched && !item.matched))
+
+          return React.createElement(
+            'td',
+            { key: `${cls.id}_${slot}`, className: 'p-1.5 border border-slate-500/25 align-top h-20' },
+            filteredEntries.length > 0
+              ? React.createElement(
+                  'div',
+                  { className: 'space-y-1' },
+                  filteredEntries.map(({ entry, card, matched }) => {
+                    const sub = subjects.find((s) => s.id === card?.subject_id)
+                    const tch = teachers.find((t) => t.id === (entry.override_teacher_id || card?.teacher_id))
+                    const rm = rooms.find((r) => r.id === (entry.override_room_id || card?.room_id))
+                    const fCls = hasFilters ? (matched ? 'ring-2 ring-amber-400' : 'opacity-25 grayscale') : ''
+                    return React.createElement(
+                      'div',
+                      { key: entry.id, className: `p-1 rounded bg-black/15 border border-slate-500/20 ${fCls}` },
+                      React.createElement('div', { className: 'font-semibold truncate' }, sub?.name),
+                      React.createElement('div', { className: 'text-[10px] opacity-70 truncate' }, tch?.full_name || '—'),
+                      rm ? React.createElement('div', { className: 'text-[10px] opacity-55 truncate' }, `каб. ${rm.name}`) : null
+                    )
+                  })
+                )
+              : React.createElement('div', { className: 'h-full flex items-center justify-center opacity-25' }, '—')
+          )
+        })
+      )
+    })
+  )
+
+  const schoolGridTable = React.createElement('table', { className: 'w-full border-collapse text-xs' }, schoolGridHead, schoolGridBody)
 
   return (
-    <div
-      className={`min-h-screen p-4 md:p-6 transition-colors duration-200 ${fontClass}`}
-      style={{ backgroundColor: theme.bg, color: theme.text }}
-    >
-      <div className="max-w-[1400px] mx-auto space-y-4">
-        {/* Верхняя навигация */}
-        <div
-          className="flex flex-wrap items-center justify-between gap-3 border p-4 rounded-2xl"
-          style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.2)' }}
-        >
-          <div className="flex items-center gap-3">
-            <Link
-              href="/dashboard"
-              className="inline-flex items-center gap-1.5 text-sm opacity-70 hover:opacity-100"
-            >
-              <ArrowLeft className="w-4 h-4" /> Кабинет
-            </Link>
-            <div>
-              <div className="text-xs opacity-70">{school?.name}</div>
-              <h1 className="text-lg font-bold">Расписание занятий</h1>
+    <div>
+      {/* 1. ПЕЧАТНЫЙ ЛИСТ А4 (на экране скрыт, при печати виден ТОЛЬКО он) */}
+      <div id="print-sheet" className="p-4 text-black bg-white">
+        <div className="border-b-2 border-black pb-2 mb-3 flex justify-between items-end">
+          <div>
+            <div className="text-base font-bold">
+              {school?.name} — Расписание ({currentPin ? currentPin.label : 'Вся школа'})
+            </div>
+            <div className="text-xs">
+              {dateInfo.weekday}, {dateInfo.dateText} • {periodMode === 'week' ? 'На неделю' : 'На день'}
             </div>
           </div>
-
-          {justUpdated && (
-            <div
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-white"
-              style={{ backgroundColor: theme.accent }}
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Расписание обновлено!
-            </div>
-          )}
+          <div className="text-[10px] text-slate-600">Фрактал</div>
         </div>
+        {printTableNode}
+      </div>
 
-        {/* Панель фильтров и тем */}
-        <ScheduleToolbar
-          teachers={teachers}
-          rooms={rooms}
-          subjects={subjects}
-          classes={classes}
-          filters={filters}
-          setFilters={setFilters}
-          hideUnmatched={hideUnmatched}
-          setHideUnmatched={setHideUnmatched}
-          theme={theme}
-          onSaveTheme={handleSaveTheme}
-        />
-
-        {/* Переключатель даты */}
-        <div
-          className="flex items-center justify-center gap-3 border p-3 rounded-2xl"
-          style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.2)' }}
-        >
-          <button onClick={() => shiftDate(-1)} className="p-1.5 hover:bg-black/20 rounded-lg">
-            <ChevronLeft className="w-5 h-5" />
-          </button>
-          <div className="text-center">
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={async (e) => {
-                setSelectedDate(e.target.value)
-                if (school?.id) await loadDateOverrides(school.id, e.target.value)
-              }}
-              className="bg-transparent text-xs font-bold focus:outline-none block mx-auto"
-            />
-            <div className="text-sm font-semibold mt-0.5" style={{ color: theme.accent }}>
-              {DAY_NAMES[currentDow]}
+      {/* 2. ЭКРАННОЕ ПРИЛОЖЕНИЕ (при печати полностью скрывается классом no-print) */}
+      <div className="no-print">
+        <AppShell profile={profile} school={school} theme={theme}>
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-xl font-bold">
+                  {school?.name} — Расписание ({currentPin ? currentPin.label : 'Вся школа'})
+                </h1>
+                <div className="text-xs opacity-70 mt-1">
+                  {dateInfo.weekday}, {dateInfo.dateText} • {periodMode === 'week' ? 'На неделю' : 'На день'}
+                </div>
+              </div>
+              <ScheduleToolbar
+                teachers={teachers}
+                rooms={rooms}
+                subjects={subjects}
+                classes={classes}
+                filters={filters}
+                setFilters={setFilters}
+                hideUnmatched={hideUnmatched}
+                setHideUnmatched={setHideUnmatched}
+                theme={theme}
+                onSaveTheme={handleSaveTheme}
+              />
             </div>
-          </div>
-          <button onClick={() => shiftDate(1)} className="p-1.5 hover:bg-black/20 rounded-lg">
-            <ChevronRight className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* Вкладки мультипрофиля */}
-        <div className="flex flex-wrap gap-2">
-          {pinnedTargets.map((pin, idx) => (
-            <div
-              key={`${pin.type}_${pin.id}`}
-              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer transition border"
-              style={{
-                backgroundColor: activeTab === idx ? theme.accent : theme.card,
-                borderColor: activeTab === idx ? theme.accent : 'rgba(148,163,184,0.2)',
-                color: activeTab === idx ? '#ffffff' : theme.text,
-              }}
-              onClick={() => setActiveTab(idx)}
-            >
-              {pin.type === 'teacher' ? <User className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />}
-              {pin.label}
-              <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  removePin(idx)
-                }}
-                className="opacity-60 hover:opacity-100 ml-1"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-          <button
-            onClick={() => setActiveTab('all')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition border"
-            style={{
-              backgroundColor: activeTab === 'all' ? theme.accent : theme.card,
-              borderColor: activeTab === 'all' ? theme.accent : 'rgba(148,163,184,0.2)',
-              color: activeTab === 'all' ? '#ffffff' : theme.text,
-            }}
-          >
-            <LayoutGrid className="w-3.5 h-3.5" /> Вся школа
-          </button>
-          <button
-            onClick={() => setShowPinModal(true)}
-            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-medium border border-dashed opacity-75 hover:opacity-100"
-            style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.35)' }}
-          >
-            <Plus className="w-3.5 h-3.5" /> Закрепить класс / учителя
-          </button>
-        </div>
-
-        {/* РЕЖИМ 1: ПЕРСОНАЛЬНОЕ РАСПИСАНИЕ */}
-        {currentPin && (
-          <div className="space-y-2">
-            {SLOTS.map((slot) => {
-              let items: any[] = []
-              if (currentPin.type === 'class') {
-                const ovr = overrides.find((o) => o.class_id === currentPin.id && o.slot_number === slot)
-                if (ovr) {
-                  items = [{ isOverride: true, targetClassId: currentPin.id, ...ovr }]
-                } else {
-                  items = baseEntries
-                    .filter((e) => {
-                      const c = cards.find((x) => x.id === e.card_id)
-                      return e.day_of_week === currentDow && e.slot_number === slot && c?.class_ids.includes(currentPin.id)
-                    })
-                    .map((e) => ({ isOverride: false, entry: e, card: cards.find((x) => x.id === e.card_id) }))
-                }
-              } else {
-                classes.forEach((cls) => {
-                  const ovr = overrides.find((o) => o.class_id === cls.id && o.slot_number === slot)
-                  if (ovr) {
-                    if (ovr.action !== 'cancel' && ovr.teacher_id === currentPin.id) {
-                      items.push({ isOverride: true, targetClassId: cls.id, className: cls.name, ...ovr })
-                    }
-                  } else {
-                    baseEntries.forEach((e) => {
-                      const c = cards.find((x) => x.id === e.card_id)
-                      const tId = e.override_teacher_id || c?.teacher_id
-                      if (e.day_of_week === currentDow && e.slot_number === slot && c?.class_ids.includes(cls.id) && tId === currentPin.id) {
-                        items.push({ isOverride: false, className: cls.name, entry: e, card: c })
-                      }
-                    })
-                  }
-                })
-              }
-
-              const evaluatedItems = items
-                .map((it) => {
-                  const subId = it.isOverride ? it.subject_id : it.card?.subject_id
-                  const tchId = it.isOverride ? it.teacher_id : (it.entry?.override_teacher_id || it.card?.teacher_id)
-                  const rmId = it.isOverride ? it.room_id : (it.entry?.override_room_id || it.card?.room_id)
-                  const clsIds = it.isOverride ? [it.targetClassId] : (it.card?.class_ids || [])
-                  const matched = evaluateFilterChain(filters, {
-                    teacherId: tchId,
-                    roomId: rmId,
-                    subjectId: subId,
-                    classIds: clsIds,
-                  })
-                  return { ...it, matched }
-                })
-                .filter((it) => !(hasFilters && hideUnmatched && !it.matched))
-
-              if (evaluatedItems.length === 0) return null
-
-              const slotTime = currentPin.type === 'class' ? getSlotTime(currentPin.id, slot) : undefined
-              const isNow = isSlotActiveNow(slotTime)
-
-              return (
-                <div
-                  key={slot}
-                  className="p-4 rounded-2xl border transition flex items-center gap-4"
-                  style={{
-                    backgroundColor: theme.card,
-                    borderColor: isNow ? theme.accent : 'rgba(148,163,184,0.2)',
-                    boxShadow: isNow ? `0 0 0 1px ${theme.accent}` : undefined,
-                  }}
+            {/* Экранный заголовок */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-semibold">{dateInfo.weekday}, {dateInfo.dateText}</span>
+              {isToday && (
+                <span
+                  className="px-2.5 py-0.5 rounded-full text-[11px] font-bold text-white"
+                  style={{ backgroundColor: theme.accent }}
                 >
-                  <div className="w-16 shrink-0 text-center">
-                    <div className="text-lg font-extrabold" style={{ color: isNow ? theme.accent : theme.text }}>
-                      {slot}
-                    </div>
-                    {slotTime && (
-                      <div className="text-[10px] opacity-60 mt-0.5">
-                        <div>{slotTime.start}</div>
-                        <div>{slotTime.end}</div>
-                      </div>
+                  Сегодня
+                </span>
+              )}
+              {isArchive && (
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-400">
+                  Архив (версия №{school?.schedule_version ?? 1})
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-semibold">
+                {school?.name} • Основная сетка №{school?.schedule_version ?? 1}
+              </div>
+              <div className="flex items-center gap-2">
+                {justUpdated && (
+                  <span className="text-xs text-emerald-400 font-semibold">🔄 Обновлено</span>
+                )}
+                <button
+                  onClick={() => window.print()}
+                  className="px-3.5 py-2 rounded-xl border text-xs font-semibold hover:opacity-85 transition"
+                  style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.25)' }}
+                >
+                  🖨️ Печать / PDF (А4)
+                </button>
+              </div>
+            </div>
+
+            {overrides.length > 0 && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs flex flex-wrap items-center gap-2">
+                <span>⚠️ На выбранную дату внесены изменения в расписание ({overrides.length})</span>
+                {!isToday && (
+                  <button
+                    onClick={async () => {
+                      setSelectedDate(todayStr)
+                      if (school?.id) await loadDateOverrides(school.id, todayStr)
+                    }}
+                    className="underline font-semibold"
+                  >
+                    Вернуться в сегодня
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Панель вкладок */}
+            <div
+              className="border p-3.5 rounded-2xl space-y-3"
+              style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.2)' }}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                {pinnedTargets.map((pin, idx) => (
+                  <div
+                    key={`${pin.type}_${pin.id}_${idx}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition border"
+                    style={{
+                      backgroundColor: activeTab === idx ? theme.accent : 'rgba(0,0,0,0.2)',
+                      borderColor: activeTab === idx ? theme.accent : 'rgba(148,163,184,0.2)',
+                      color: activeTab === idx ? '#ffffff' : theme.text,
+                    }}
+                    onClick={() => handleSelectTab(idx)}
+                  >
+                    {pin.label}
+                    {pinnedTargets.length > 1 && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          removePin(idx)
+                        }}
+                        className="opacity-60 hover:opacity-100 ml-0.5"
+                      >
+                        ✕
+                      </button>
                     )}
                   </div>
-
-                  {isNow && (
-                    <div
-                      className="px-2 py-0.5 rounded-full text-[10px] font-semibold text-white"
-                      style={{ backgroundColor: theme.accent }}
-                    >
-                      Сейчас
-                    </div>
-                  )}
-
-                  <div className="flex-1 grid sm:grid-cols-2 gap-2">
-                    {evaluatedItems.map((it, idx) => {
-                      const filterStyle = hasFilters
-                        ? it.matched
-                          ? 'ring-2 ring-amber-400'
-                          : 'opacity-25 grayscale transition-opacity'
-                        : ''
-
-                      if (it.isOverride && it.action === 'cancel') {
-                        return (
-                          <div
-                            key={idx}
-                            className={`p-2 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-sm inline-flex items-center gap-1.5 ${filterStyle}`}
-                          >
-                            <Ban className="w-3.5 h-3.5" /> Урок отменён
-                          </div>
-                        )
-                      }
-
-                      const subId = it.isOverride ? it.subject_id : it.card?.subject_id
-                      const tchId = it.isOverride ? it.teacher_id : (it.entry?.override_teacher_id || it.card?.teacher_id)
-                      const rmId = it.isOverride ? it.room_id : (it.entry?.override_room_id || it.card?.room_id)
-                      const sub = subjects.find((s) => s.id === subId)
-                      const tch = teachers.find((t) => t.id === tchId)
-                      const rm = rooms.find((r) => r.id === rmId)
-
-                      let sgName = ''
-                      if (!it.isOverride && it.card?.subgroup_id) {
-                        const sp = splits.find((s) => s.class_subgroups?.some((g: any) => g.id === it.card.subgroup_id))
-                        sgName = sp?.class_subgroups?.find((g: any) => g.id === it.card.subgroup_id)?.name || ''
-                      }
-
-                      return (
-                        <div
-                          key={idx}
-                          className={`p-2.5 rounded-xl border bg-black/15 ${filterStyle}`}
-                          style={{ borderColor: 'rgba(148,163,184,0.18)' }}
-                        >
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-semibold text-sm">{sub?.name}</span>
-                            {it.isOverride && (
-                              <span
-                                className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-                                style={{ backgroundColor: theme.accent + '33', color: theme.accent }}
-                              >
-                                Замена
-                              </span>
-                            )}
-                          </div>
-
-                          {sgName && (
-                            <div className="text-[10px] font-medium" style={{ color: theme.accent }}>
-                              {sgName}
-                            </div>
-                          )}
-
-                          <div className="text-xs opacity-70 mt-0.5">
-                            {currentPin.type === 'teacher' ? `Класс: ${it.className}` : tch?.full_name}
-                          </div>
-
-                          {rm && (
-                            <div className="text-[10px] opacity-60 inline-flex items-center gap-1 mt-0.5">
-                              <Pin className="w-2.5 h-2.5" /> каб. {rm.name}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-
-        {/* РЕЖИМ 2: ОБЩАЯ ТАБЛИЦА ШКОЛЫ НА ДЕНЬ */}
-        {activeTab === 'all' && (
-          <div
-            className="border p-4 rounded-2xl overflow-x-auto"
-            style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.2)' }}
-          >
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr>
-                  <th className="p-2 border w-12 opacity-70" style={{ borderColor: 'rgba(148,163,184,0.2)' }}>№</th>
-                  {classes.map((c) => (
-                    <th
-                      key={c.id}
-                      className="p-2 border font-medium min-w-[120px]"
-                      style={{ borderColor: 'rgba(148,163,184,0.2)' }}
-                    >
-                      {c.name}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {SLOTS.map((slot) => (
-                  <tr key={slot}>
-                    <td
-                      className="p-2 border font-medium opacity-60"
-                      style={{ borderColor: 'rgba(148,163,184,0.2)' }}
-                    >
-                      {slot}
-                    </td>
-                    {classes.map((cls) => {
-                      const ovr = overrides.find((o) => o.class_id === cls.id && o.slot_number === slot)
-                      const cellEntries = baseEntries.filter((e) => {
-                        const c = cards.find((x) => x.id === e.card_id)
-                        return e.day_of_week === currentDow && e.slot_number === slot && c?.class_ids.includes(cls.id)
-                      })
-
-                      const slotTime = getSlotTime(cls.id, slot)
-                      const isNow = isSlotActiveNow(slotTime)
-
-                      if (ovr) {
-                        const matched = evaluateFilterChain(filters, {
-                          teacherId: ovr.teacher_id,
-                          roomId: ovr.room_id,
-                          subjectId: ovr.subject_id,
-                          classIds: [cls.id],
-                        })
-                        if (hasFilters && hideUnmatched && !matched) {
-                          return (
-                            <td
-                              key={`${cls.id}_${slot}`}
-                              className="p-1.5 border align-top h-20"
-                              style={{ borderColor: 'rgba(148,163,184,0.2)' }}
-                            />
-                          )
-                        }
-                        const filterStyle = hasFilters
-                          ? matched
-                            ? 'ring-2 ring-amber-400 rounded-lg p-1'
-                            : 'opacity-25 grayscale'
-                          : ''
-
-                        return (
-                          <td
-                            key={`${cls.id}_${slot}`}
-                            className="p-1.5 border align-top h-20"
-                            style={{
-                              borderColor: 'rgba(148,163,184,0.2)',
-                              backgroundColor: isNow ? theme.accent + '15' : undefined,
-                            }}
-                          >
-                            <div className={`h-full flex flex-col justify-center ${filterStyle}`}>
-                              {ovr.action === 'cancel' ? (
-                                <div className="flex flex-col items-center justify-center text-rose-400">
-                                  <Ban className="w-4 h-4" />
-                                  <span className="text-[10px] mt-1">Отменён</span>
-                                </div>
-                              ) : (
-                                <>
-                                  <div className="font-semibold truncate" style={{ color: theme.accent }}>
-                                    {subjects.find((s) => s.id === ovr.subject_id)?.name || '—'}
-                                  </div>
-                                  <div className="text-[10px] opacity-70 truncate">
-                                    {teachers.find((t) => t.id === ovr.teacher_id)?.full_name || '—'}
-                                  </div>
-                                  <div className="text-[10px] mt-0.5" style={{ color: theme.accent }}>
-                                    Замена
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                        )
-                      }
-
-                      const filteredEntries = cellEntries
-                        .map((entry) => {
-                          const card = cards.find((x) => x.id === entry.card_id)
-                          const matched = evaluateFilterChain(filters, {
-                            teacherId: entry.override_teacher_id || card?.teacher_id,
-                            roomId: entry.override_room_id || card?.room_id,
-                            subjectId: card?.subject_id,
-                            classIds: card?.class_ids || [cls.id],
-                          })
-                          return { entry, card, matched }
-                        })
-                        .filter((item) => !(hasFilters && hideUnmatched && !item.matched))
-
-                      return (
-                        <td
-                          key={`${cls.id}_${slot}`}
-                          className="p-1.5 border align-top h-20"
-                          style={{
-                            borderColor: 'rgba(148,163,184,0.2)',
-                            backgroundColor: isNow ? theme.accent + '15' : undefined,
-                          }}
-                        >
-                          {filteredEntries.length > 0 ? (
-                            <div className="space-y-1">
-                              {filteredEntries.map(({ entry, card, matched }) => {
-                                const sub = subjects.find((s) => s.id === card?.subject_id)
-                                const tch = teachers.find((t) => t.id === (entry.override_teacher_id || card?.teacher_id))
-                                const rm = rooms.find((r) => r.id === (entry.override_room_id || card?.room_id))
-                                const filterStyle = hasFilters
-                                  ? matched
-                                    ? 'ring-2 ring-amber-400'
-                                    : 'opacity-25 grayscale'
-                                  : ''
-                                return (
-                                  <div
-                                    key={entry.id}
-                                    className={`p-1 rounded border bg-black/15 ${filterStyle}`}
-                                    style={{ borderColor: 'rgba(148,163,184,0.18)' }}
-                                  >
-                                    <div className="font-semibold truncate">{sub?.name}</div>
-                                    <div className="text-[10px] opacity-70 truncate">{tch?.full_name || '—'}</div>
-                                    {rm && <div className="text-[10px] opacity-60 truncate">каб. {rm.name}</div>}
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          ) : (
-                            <div className="h-full flex items-center justify-center opacity-40">—</div>
-                          )}
-                        </td>
-                      )
-                    })}
-                  </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Модальное окно закрепления */}
-        {showPinModal && (
-          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div
-              className="border rounded-2xl max-w-md w-full p-5 shadow-2xl"
-              style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.25)' }}
-            >
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="font-bold text-base inline-flex items-center gap-2">
-                  <Pin className="w-4 h-4" style={{ color: theme.accent }} /> Закрепить вкладку
-                </h3>
-                <button onClick={() => setShowPinModal(false)} className="opacity-60 hover:opacity-100">
-                  <X className="w-4 h-4" />
+                <button
+                  onClick={() => handleSelectTab('all')}
+                  className="px-3 py-1.5 rounded-xl text-xs font-semibold transition border"
+                  style={{
+                    backgroundColor: activeTab === 'all' ? theme.accent : 'rgba(0,0,0,0.2)',
+                    borderColor: activeTab === 'all' ? theme.accent : 'rgba(148,163,184,0.2)',
+                    color: activeTab === 'all' ? '#ffffff' : theme.text,
+                  }}
+                >
+                  Вся школа
+                </button>
+                <button
+                  onClick={() => setShowPinModal(true)}
+                  className="px-2.5 py-1.5 rounded-xl text-xs border border-dashed opacity-75 hover:opacity-100"
+                  style={{ borderColor: 'rgba(148,163,184,0.35)' }}
+                >
+                  + Закрепить
                 </button>
               </div>
 
-              <div className="space-y-4 max-h-[400px] overflow-y-auto pr-1">
-                <div>
-                  <div className="text-xs font-medium opacity-70 mb-2">Классы:</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {classes.map((c) => (
-                      <button
-                        key={c.id}
-                        onClick={() => addPin({ type: 'class', id: c.id, label: c.name })}
-                        className="px-3 py-1.5 bg-black/20 hover:opacity-80 border border-slate-500/25 rounded-xl text-xs font-semibold transition"
-                      >
-                        {c.name}
-                      </button>
-                    ))}
-                  </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex p-0.5 rounded-lg bg-black/25">
+                  <button
+                    onClick={() => setPeriodMode('day')}
+                    className="px-3 py-1 rounded-lg text-xs font-semibold transition"
+                    style={{
+                      backgroundColor: periodMode === 'day' ? theme.accent : 'transparent',
+                      color: periodMode === 'day' ? '#ffffff' : theme.text,
+                      opacity: periodMode === 'day' ? 1 : 0.7,
+                    }}
+                  >
+                    На день
+                  </button>
+                  <button
+                    onClick={() => setPeriodMode('week')}
+                    className="px-3 py-1 rounded-lg text-xs font-semibold transition"
+                    style={{
+                      backgroundColor: periodMode === 'week' ? theme.accent : 'transparent',
+                      color: periodMode === 'week' ? '#ffffff' : theme.text,
+                      opacity: periodMode === 'week' ? 1 : 0.7,
+                    }}
+                  >
+                    На неделю
+                  </button>
                 </div>
 
-                <div>
-                  <div className="text-xs font-medium opacity-70 mb-2">Учителя:</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {teachers.map((t) => (
-                      <button
-                        key={t.id}
-                        onClick={() => addPin({ type: 'teacher', id: t.id, label: t.full_name })}
-                        className="px-3 py-1.5 bg-black/20 hover:opacity-80 border border-slate-500/25 rounded-xl text-xs font-medium transition"
-                      >
-                        {t.full_name}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <button onClick={() => shiftDate(-1)} className="px-2.5 py-1.5 bg-black/25 hover:bg-black/40 rounded-lg">
+                    ◀
+                  </button>
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={async (e) => {
+                      setSelectedDate(e.target.value)
+                      if (school?.id) await loadDateOverrides(school.id, e.target.value)
+                    }}
+                    className="px-2.5 py-1 bg-black/25 border border-slate-500/25 rounded-lg text-xs font-semibold focus:outline-none"
+                  />
+                  <button onClick={() => shiftDate(1)} className="px-2.5 py-1.5 bg-black/25 hover:bg-black/40 rounded-lg">
+                    ▶
+                  </button>
+                  {!isToday && todayStr && (
+                    <button
+                      onClick={async () => {
+                        setSelectedDate(todayStr)
+                        if (school?.id) await loadDateOverrides(school.id, todayStr)
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white ml-1"
+                      style={{ backgroundColor: theme.accent }}
+                    >
+                      Сегодня
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
+
+            {/* Дневной вид по закреплённой вкладке */}
+            {currentPin && periodMode === 'day' && (
+              <div className="space-y-2">
+                {SLOTS.map((slot) => {
+                  const items = getDayItemsForPin(currentPin, currentDow, slot, true)
+                  const evaluatedItems = items
+                    .map((it) => {
+                      const subId = it.isOverride ? it.subject_id : it.card?.subject_id
+                      const tchId = it.isOverride ? it.teacher_id : (it.entry?.override_teacher_id || it.card?.teacher_id)
+                      const rmId = it.isOverride ? it.room_id : (it.entry?.override_room_id || it.card?.room_id)
+                      const clsIds = it.isOverride ? [it.targetClassId] : (it.card?.class_ids || [])
+                      const matched = evaluateFilterChain(filters, {
+                        teacherId: tchId,
+                        roomId: rmId,
+                        subjectId: subId,
+                        classIds: clsIds,
+                      })
+                      return { ...it, matched }
+                    })
+                    .filter((it) => !(hasFilters && hideUnmatched && !it.matched))
+                  if (evaluatedItems.length === 0) return null
+                  const slotTime = currentPin.type === 'class' ? getSlotTime(currentPin.id, slot) : undefined
+                  const isNow = isSlotActiveNow(slotTime)
+                  return (
+                    <div
+                      key={slot}
+                      className="p-4 rounded-2xl border transition flex items-center gap-4"
+                      style={{
+                        backgroundColor: theme.card,
+                        borderColor: isNow ? theme.accent : 'rgba(148,163,184,0.2)',
+                      }}
+                    >
+                      <div className="w-16 text-center">
+                        <div className="text-lg font-extrabold" style={{ color: isNow ? theme.accent : theme.text }}>
+                          {slot}
+                        </div>
+                        {slotTime && (
+                          <div className="text-[10px] opacity-60 mt-0.5">
+                            <div>{slotTime.start}</div>
+                            <div>{slotTime.end}</div>
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 space-y-2">
+                        {evaluatedItems.map((it, idx) => {
+                          const filterStyle = hasFilters
+                            ? it.matched
+                              ? 'ring-2 ring-amber-400'
+                              : 'opacity-25 grayscale transition-opacity'
+                            : ''
+                          if (it.isOverride && it.action === 'cancel') {
+                            return (
+                              <div
+                                key={idx}
+                                className={`p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-sm ${filterStyle}`}
+                              >
+                                🚫 Урок отменён
+                              </div>
+                            )
+                          }
+                          const subId = it.isOverride ? it.subject_id : it.card?.subject_id
+                          const tchId = it.isOverride ? it.teacher_id : (it.entry?.override_teacher_id || it.card?.teacher_id)
+                          const rmId = it.isOverride ? it.room_id : (it.entry?.override_room_id || it.card?.room_id)
+                          const sub = subjects.find((s) => s.id === subId)
+                          const tch = teachers.find((t) => t.id === tchId)
+                          const rm = rooms.find((r) => r.id === rmId)
+                          let sgName = ''
+                          if (!it.isOverride && it.card?.subgroup_id) {
+                            const sp = splits.find((s) => s.class_subgroups?.some((g: any) => g.id === it.card.subgroup_id))
+                            sgName = sp?.class_subgroups?.find((g: any) => g.id === it.card.subgroup_id)?.name || ''
+                          }
+                          return (
+                            <div
+                              key={idx}
+                              className={`p-2.5 rounded-xl border bg-black/15 ${filterStyle}`}
+                              style={{ borderColor: 'rgba(148,163,184,0.18)' }}
+                            >
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-semibold">{sub?.name}</span>
+                                {isNow && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold text-white"
+                                    style={{ backgroundColor: theme.accent }}
+                                  >
+                                    Идёт сейчас
+                                  </span>
+                                )}
+                                {it.isOverride && (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-400">
+                                    Замена
+                                  </span>
+                                )}
+                              </div>
+                              {sgName && (
+                                <div className="text-[10px] font-medium mt-0.5" style={{ color: theme.accent }}>
+                                  {sgName}
+                                </div>
+                              )}
+                              <div className="text-xs opacity-75 mt-1">
+                                {currentPin.type === 'teacher' ? `Класс: ${it.className}` : tch?.full_name}
+                              </div>
+                              {rm && (
+                                <div className="text-[11px] opacity-55 mt-0.5">каб. {rm.name}</div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {/* Недельный вид по закреплённой вкладке */}
+            {currentPin && periodMode === 'week' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {WEEK_DAYS.map((dow) => (
+                  <div
+                    key={dow}
+                    className="border rounded-2xl p-4 space-y-2.5"
+                    style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.2)' }}
+                  >
+                    <div className="font-bold text-sm">{DAY_NAMES[dow]}</div>
+                    <div className="space-y-1.5">
+                      {SLOTS.map((slot) => {
+                        const items = getDayItemsForPin(currentPin, dow, slot, false)
+                        if (items.length === 0) return null
+                        return items.map((it, idx) => {
+                          const sub = subjects.find((s) => s.id === it.card?.subject_id)
+                          const tch = teachers.find((t) => t.id === (it.entry?.override_teacher_id || it.card?.teacher_id))
+                          const rm = rooms.find((r) => r.id === (it.entry?.override_room_id || it.card?.room_id))
+                          const matched = evaluateFilterChain(filters, {
+                            teacherId: it.entry?.override_teacher_id || it.card?.teacher_id,
+                            roomId: it.entry?.override_room_id || it.card?.room_id,
+                            subjectId: it.card?.subject_id,
+                            classIds: it.card?.class_ids || [],
+                          })
+                          if (hasFilters && hideUnmatched && !matched) return null
+                          return (
+                            <div
+                              key={`${slot}_${idx}`}
+                              className={`p-2 rounded-xl bg-black/20 flex items-center justify-between gap-2 ${
+                                hasFilters ? (matched ? 'ring-2 ring-amber-400' : 'opacity-25 grayscale') : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-xs font-bold opacity-60 w-4">{slot}.</span>
+                                <span className="text-sm font-semibold truncate">{sub?.name}</span>
+                              </div>
+                              <div className="text-right min-w-0">
+                                <div className="text-[11px] opacity-75 truncate">
+                                  {currentPin.type === 'teacher' ? it.className : tch?.full_name}
+                                </div>
+                                {rm && <div className="text-[10px] opacity-55">каб. {rm.name}</div>}
+                              </div>
+                            </div>
+                          )
+                        })
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Вся школа */}
+            {activeTab === 'all' && (
+              <div
+                className="border p-4 rounded-2xl overflow-x-auto space-y-3"
+                style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.2)' }}
+              >
+                {periodMode === 'week' && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {WEEK_DAYS.map((d) => (
+                      <button
+                        key={d}
+                        onClick={() => setWeekSchoolDay(d)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-semibold transition"
+                        style={{
+                          backgroundColor: weekSchoolDay === d ? theme.accent : 'rgba(0,0,0,0.25)',
+                          color: weekSchoolDay === d ? '#ffffff' : theme.text,
+                        }}
+                      >
+                        {DAY_NAMES[d]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {schoolGridTable}
+              </div>
+            )}
+
+            {/* Модалка закрепления */}
+            {showPinModal && (
+              <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+                <div
+                  className="border rounded-2xl max-w-md w-full p-5 shadow-2xl"
+                  style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.25)' }}
+                >
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="font-bold">📌 Закрепить вкладку</div>
+                    <button onClick={() => setShowPinModal(false)} className="opacity-60 hover:opacity-100">
+                      ✕
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold opacity-70">Классы:</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {classes.map((c) => (
+                        <button
+                          key={c.id}
+                          onClick={() => addPin({ type: 'class', id: c.id, label: c.name })}
+                          className="px-3 py-1.5 bg-black/20 hover:opacity-80 border border-slate-500/25 rounded-xl text-xs font-semibold transition"
+                        >
+                          {c.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 mt-4">
+                    <div className="text-xs font-semibold opacity-70">Учителя:</div>
+                    <div className="flex flex-wrap gap-1.5 max-h-52 overflow-y-auto">
+                      {teachers.map((t) => (
+                        <button
+                          key={t.id}
+                          onClick={() => addPin({ type: 'teacher', id: t.id, label: t.full_name })}
+                          className="px-3 py-1.5 bg-black/20 hover:opacity-80 border border-slate-500/25 rounded-xl text-xs font-medium transition"
+                        >
+                          {t.full_name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        )}
+        </AppShell>
       </div>
     </div>
   )
