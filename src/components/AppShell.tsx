@@ -213,7 +213,7 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
 
       {/* НИЖНЯЯ ПАНЕЛЬ НАВИГАЦИИ (ТЕЛЕФОН) */}
       <nav
-        className="no-print md:hidden fixed bottom-0 inset-x-0 border-t px-2 py-2 flex justify-around items-center z-40"
+        className="no-print md:hidden fixed bottom-0 inset-x-0 border-t px-2 py-2 flex items-center justify-around gap-1 z-40 overflow-x-auto no-scrollbar"
         style={{
           backgroundColor: activeTheme.card,
           borderColor: 'rgba(148, 163, 184, 0.2)',
@@ -221,27 +221,33 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
       >
         <Link
           href="/schedule"
-          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold"
+          className="flex flex-col items-center gap-0.5 text-[10px] font-semibold px-2 shrink-0"
           style={{ color: isScheduleActive ? activeTheme.accent : activeTheme.text, opacity: isScheduleActive ? 1 : 0.65 }}
         >
           <Calendar className="w-4 h-4" />
           <span>Расписание</span>
         </Link>
 
-        {isStaff && (
-          <Link
-            href="/school/builder"
-            className="flex flex-col items-center gap-0.5 text-[11px] font-semibold"
-            style={{ color: isAdminSectionActive ? activeTheme.accent : activeTheme.text, opacity: isAdminSectionActive ? 1 : 0.65 }}
-          >
-            <Wrench className="w-4 h-4" />
-            <span>Управление</span>
-          </Link>
-        )}
+        {isStaff &&
+          adminLinks.map((item) => {
+            const Icon = item.icon
+            const active = item.activePaths.some((p) => pathname.startsWith(p))
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="flex flex-col items-center gap-0.5 text-[10px] font-semibold px-2 shrink-0"
+                style={{ color: active ? activeTheme.accent : activeTheme.text, opacity: active ? 1 : 0.65 }}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label.split(' ')[0]}</span>
+              </Link>
+            )
+          })}
 
         <Link
           href="/profile"
-          className="flex flex-col items-center gap-0.5 text-[11px] font-semibold"
+          className="flex flex-col items-center gap-0.5 text-[10px] font-semibold px-2 shrink-0"
           style={{ color: isProfileActive ? activeTheme.accent : activeTheme.text, opacity: isProfileActive ? 1 : 0.65 }}
         >
           <User className="w-4 h-4" />

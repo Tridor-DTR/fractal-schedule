@@ -1151,9 +1151,9 @@ export default function ScheduleBuilderPage() {
 
         {/* ВКЛАДКИ 1 И 2: ОСНОВНОЙ WORKSPACE */}
         {builderTab !== 'cards' && (
-          <div className="grid lg:grid-cols-12 gap-3 h-[calc(100vh-7.2rem)] overflow-hidden">
+          <div className="grid lg:grid-cols-12 gap-3 lg:h-[calc(100vh-7.2rem)] lg:overflow-hidden">
             {/* ЛЕВАЯ ЧАСТЬ (9 КОЛОНОК): ПАНЕЛЬ ИНСТРУМЕНТОВ СЕТКИ + СЕТКА */}
-            <div className="lg:col-span-9 flex flex-col gap-3 min-w-0 h-full overflow-hidden">
+            <div className="lg:col-span-9 flex flex-col gap-3 min-w-0 lg:h-full lg:overflow-hidden">
               {/* Панель инструментов сетки: Охват, Дни, История (Ctrl+Z), Автогенератор и Зум */}
               <div
                 className="border rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0"
@@ -1344,7 +1344,7 @@ export default function ScheduleBuilderPage() {
               {/* ОБЛАСТЬ ТАБЛИЦ */}
               <div
                 onWheel={handleCarouselWheel}
-                className="flex-1 min-h-0 relative overflow-hidden"
+                className="flex-1 min-h-0 relative overflow-x-auto lg:overflow-hidden"
                 style={{
                   WebkitMaskImage:
                     builderTab === 'main' && targetMode === 'school'
@@ -1381,7 +1381,7 @@ export default function ScheduleBuilderPage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="h-full relative overflow-hidden flex items-center">
+                 <div className="h-[560px] lg:h-full relative overflow-hidden flex items-center">
                     <div
                       className="w-full transition-transform duration-500 ease-out space-y-4"
                       style={{

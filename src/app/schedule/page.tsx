@@ -373,7 +373,7 @@ export default function ScheduleViewerPage() {
   const isToday = selectedDate === todayStr
   const isArchive = selectedDate < todayStr
 
-  // 1. Рендер чистого печатного листа А4 через React.createElement
+  // 1. Рендер чистого печатного листа А4
   let printTableNode: React.ReactNode = null
   if (currentPin && periodMode === 'day') {
     const thead = React.createElement(
@@ -479,7 +479,7 @@ export default function ScheduleViewerPage() {
     printTableNode = React.createElement('table', { className: 'w-full border-collapse text-[10px]' }, thead, React.createElement('tbody', null, tbodyRows))
   }
 
-  // 2. Рендер общей экранной таблицы школы через React.createElement
+  // 2. Рендер общей экранной таблицы школы
   const schoolGridHead = React.createElement(
     'thead',
     null,
@@ -581,7 +581,7 @@ export default function ScheduleViewerPage() {
 
   return (
     <div>
-      {/* 1. ПЕЧАТНЫЙ ЛИСТ А4 (на экране скрыт, при печати виден ТОЛЬКО он) */}
+      {/* 1. ПЕЧАТНЫЙ ЛИСТ А4 */}
       <div id="print-sheet" className="p-4 text-black bg-white">
         <div className="border-b-2 border-black pb-2 mb-3 flex justify-between items-end">
           <div>
@@ -597,7 +597,7 @@ export default function ScheduleViewerPage() {
         {printTableNode}
       </div>
 
-      {/* 2. ЭКРАННОЕ ПРИЛОЖЕНИЕ (при печати полностью скрывается классом no-print) */}
+      {/* 2. ЭКРАННОЕ ПРИЛОЖЕНИЕ */}
       <div className="no-print">
         <AppShell profile={profile} school={school} theme={theme}>
           <div className="space-y-4">
@@ -728,8 +728,9 @@ export default function ScheduleViewerPage() {
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex p-0.5 rounded-lg bg-black/25">
+              {/* ПРАВКА 1: адаптивная панель «На день / На неделю» и календарь */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex p-0.5 rounded-lg bg-black/25 self-start">
                   <button
                     onClick={() => setPeriodMode('day')}
                     className="px-3 py-1 rounded-lg text-xs font-semibold transition"
@@ -754,8 +755,8 @@ export default function ScheduleViewerPage() {
                   </button>
                 </div>
 
-                <div className="flex items-center gap-1.5 ml-auto">
-                  <button onClick={() => shiftDate(-1)} className="px-2.5 py-1.5 bg-black/25 hover:bg-black/40 rounded-lg">
+                <div className="flex items-center gap-1.5 w-full sm:w-auto">
+                  <button onClick={() => shiftDate(-1)} className="px-2.5 py-1.5 bg-black/25 hover:bg-black/40 rounded-lg shrink-0">
                     ◀
                   </button>
                   <input
@@ -765,9 +766,9 @@ export default function ScheduleViewerPage() {
                       setSelectedDate(e.target.value)
                       if (school?.id) await loadDateOverrides(school.id, e.target.value)
                     }}
-                    className="px-2.5 py-1 bg-black/25 border border-slate-500/25 rounded-lg text-xs font-semibold focus:outline-none"
+                    className="flex-1 sm:flex-initial min-w-0 px-2.5 py-1 bg-black/25 border border-slate-500/25 rounded-lg text-xs font-semibold focus:outline-none text-center"
                   />
-                  <button onClick={() => shiftDate(1)} className="px-2.5 py-1.5 bg-black/25 hover:bg-black/40 rounded-lg">
+                  <button onClick={() => shiftDate(1)} className="px-2.5 py-1.5 bg-black/25 hover:bg-black/40 rounded-lg shrink-0">
                     ▶
                   </button>
                   {!isToday && todayStr && (
@@ -776,7 +777,7 @@ export default function ScheduleViewerPage() {
                         setSelectedDate(todayStr)
                         if (school?.id) await loadDateOverrides(school.id, todayStr)
                       }}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white ml-1"
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white shrink-0"
                       style={{ backgroundColor: theme.accent }}
                     >
                       Сегодня
@@ -812,24 +813,24 @@ export default function ScheduleViewerPage() {
                   return (
                     <div
                       key={slot}
-                      className="p-4 rounded-2xl border transition flex items-center gap-4"
+                      className="p-3 sm:p-4 rounded-2xl border transition flex items-center gap-2.5 sm:gap-4"
                       style={{
                         backgroundColor: theme.card,
                         borderColor: isNow ? theme.accent : 'rgba(148,163,184,0.2)',
                       }}
                     >
-                      <div className="w-16 text-center">
-                        <div className="text-lg font-extrabold" style={{ color: isNow ? theme.accent : theme.text }}>
+                      <div className="w-12 sm:w-16 shrink-0 text-center">
+                        <div className="text-base sm:text-lg font-extrabold" style={{ color: isNow ? theme.accent : theme.text }}>
                           {slot}
                         </div>
                         {slotTime && (
-                          <div className="text-[10px] opacity-60 mt-0.5">
+                          <div className="text-[10px] opacity-60 mt-0.5 leading-tight">
                             <div>{slotTime.start}</div>
                             <div>{slotTime.end}</div>
                           </div>
                         )}
                       </div>
-                      <div className="flex-1 space-y-2">
+                      <div className="flex-1 min-w-0 space-y-2">
                         {evaluatedItems.map((it, idx) => {
                           const filterStyle = hasFilters
                             ? it.matched
@@ -982,8 +983,9 @@ export default function ScheduleViewerPage() {
             {/* Модалка закрепления */}
             {showPinModal && (
               <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+                {/* ПРАВКА 3: прокрутка модалки «Закрепить вкладку» на телефоне */}
                 <div
-                  className="border rounded-2xl max-w-md w-full p-5 shadow-2xl"
+                  className="border rounded-2xl max-w-md w-full max-h-[85vh] overflow-y-auto p-5 shadow-2xl"
                   style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.25)' }}
                 >
                   <div className="flex items-center justify-between mb-4">
