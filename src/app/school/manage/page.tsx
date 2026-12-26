@@ -346,12 +346,36 @@ export default function SchoolManagePage() {
   }
 
   // --- УЧИТЕЛЯ И СЕТКА ДОСТУПНОСТИ ---
+  function generatePinCode(): string {
+    return String(Math.floor(100000 + Math.random() * 900000))
+  }
+
+  async function copyToClipboard(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      // Фолбэк для окружений без Clipboard API
+      const ta = document.createElement('textarea')
+      ta.value = text
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    }
+  }
+
   async function handleAddTeacher(e: React.FormEvent) {
     e.preventDefault()
     if (!schoolId || !newTeacherName.trim()) return
+    const pinCode = generatePinCode()
     const { data: created, error } = await supabase
       .from('teachers')
-      .insert({ school_id: schoolId, full_name: newTeacherName.trim(), availability: {} })
+      .insert({
+        school_id: schoolId,
+        full_name: newTeacherName.trim(),
+        availability: {},
+        pin_code: pinCode,
+      })
       .select()
       .single()
 
@@ -361,7 +385,10 @@ export default function SchoolManagePage() {
     }
     setNewTeacherName('')
     await loadAll(schoolId)
-    if (created) setSelectedTeacherId(created.id)
+    if (created) {
+      setSelectedTeacherId(created.id)
+      alert(`Учитель добавлен! PIN-код для регистрации: ${created.pin_code ?? pinCode}`)
+    }
   }
 
   async function handleRenameTeacher(t: any) {
@@ -1365,8 +1392,26 @@ export default function SchoolManagePage() {
                         color: selected ? '#ffffff' : theme.text,
                       }}
                     >
-                      <span className="truncate text-xs font-medium">{t.full_name}</span>
+                      <div className="flex flex-col min-w-0 mr-2">
+                        <span className="truncate text-xs font-medium">{t.full_name}</span>
+                        {t.pin_code ? (
+                          <span className="text-[10px] font-mono opacity-80 select-all">PIN: {t.pin_code}</span>
+                        ) : null}
+                      </div>
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {t.pin_code ? (
+                          <button
+                            type="button"
+                            title="Скопировать PIN-код"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              copyToClipboard(String(t.pin_code))
+                            }}
+                            className="opacity-75 hover:opacity-100"
+                          >
+                            📋
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={(e) => {
