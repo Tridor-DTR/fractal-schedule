@@ -3,8 +3,8 @@
 import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import AppShell from '@/components/AppShell'
-import { ThemeConfig, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
+import AppShell, { FullScreenLoader } from '@/components/AppShell'
+import { ThemeConfig, FALLBACK_THEME } from '@/components/ScheduleToolbar'
 
 const DAYS_WEEK = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота']
 const SLOTS = Array.from({ length: 8 }, (_, i) => i + 1)
@@ -25,7 +25,7 @@ export default function SchoolManagePage() {
   const [profile, setProfile] = useState<any>(null)
   const [school, setSchool] = useState<any>(null)
   const [schoolId, setSchoolId] = useState<string | null>(null)
-  const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEMES.dark.config)
+  const [theme, setTheme] = useState<ThemeConfig>(FALLBACK_THEME)
   const [activeTab, setActiveTab] = useState<'classes' | 'subjects' | 'rooms' | 'teachers' | 'bells'>('classes')
   const [loading, setLoading] = useState(true)
 
@@ -155,7 +155,7 @@ export default function SchoolManagePage() {
 
       setProfile(prof)
       if (prof.theme_config?.bg) {
-        setTheme({ ...DEFAULT_THEMES.dark.config, ...prof.theme_config })
+        setTheme({ ...FALLBACK_THEME, ...prof.theme_config })
       }
       setSchoolId(prof.school_id)
       await loadAll(prof.school_id)

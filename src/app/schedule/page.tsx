@@ -3,8 +3,8 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import AppShell from '@/components/AppShell'
-import ScheduleToolbar, { ThemeConfig, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
+import AppShell, { FullScreenLoader } from '@/components/AppShell'
+import ScheduleToolbar, { ThemeConfig, FALLBACK_THEME } from '@/components/ScheduleToolbar'
 import { FilterCondition, evaluateFilterChain } from '@/lib/filterEngine'
 
 const DAY_NAMES: Record<number, string> = {
@@ -65,7 +65,7 @@ export default function ScheduleViewerPage() {
 
   const [filters, setFilters] = useState<FilterCondition[]>([])
   const [hideUnmatched, setHideUnmatched] = useState<boolean>(false)
-  const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEMES.dark.config)
+  const [theme, setTheme] = useState<ThemeConfig>(FALLBACK_THEME)
 
   const versionRef = useRef<number | null>(null)
   const loadedSchoolIdRef = useRef<string | null>(null)
@@ -217,7 +217,7 @@ export default function ScheduleViewerPage() {
       if (!prof?.school_id) return router.push('/dashboard')
       setProfile(prof)
       if (prof.theme_config && prof.theme_config.bg) {
-        setTheme({ ...DEFAULT_THEMES.dark.config, ...prof.theme_config })
+        setTheme({ ...FALLBACK_THEME, ...prof.theme_config })
       }
       await loadSchoolData(prof.school_id, prof, true)
       setLoading(false)
@@ -356,14 +356,7 @@ export default function ScheduleViewerPage() {
   }
 
   if (loading) {
-    return (
-      <div
-        className="min-h-screen flex items-center justify-center"
-        style={{ backgroundColor: theme.bg, color: theme.text }}
-      >
-        Загрузка расписания...
-      </div>
-    )
+    return <FullScreenLoader label="Загрузка расписания..." theme={theme} />
   }
 
   const currentDow = getDayOfWeek(selectedDate)

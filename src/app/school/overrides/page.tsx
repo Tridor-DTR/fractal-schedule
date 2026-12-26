@@ -4,8 +4,8 @@ import React, { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import AppShell from '@/components/AppShell'
-import { ThemeConfig, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
+import AppShell, { FullScreenLoader } from '@/components/AppShell'
+import { ThemeConfig, FALLBACK_THEME } from '@/components/ScheduleToolbar'
 
 const SLOTS = Array.from({ length: 8 }, (_, i) => i + 1)
 
@@ -15,7 +15,7 @@ export default function OverridesPage() {
 
   const [profile, setProfile] = useState<any>(null)
   const [school, setSchool] = useState<any>(null)
-  const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEMES.dark.config)
+  const [theme, setTheme] = useState<ThemeConfig>(FALLBACK_THEME)
   const [schoolId, setSchoolId] = useState<string | null>(null)
   const [targetDate, setTargetDate] = useState<string>('')
 
@@ -105,7 +105,7 @@ export default function OverridesPage() {
 
       setProfile(prof)
       if (prof.theme_config?.bg) {
-        setTheme({ ...DEFAULT_THEMES.dark.config, ...prof.theme_config })
+        setTheme({ ...FALLBACK_THEME, ...prof.theme_config })
       }
       const { data: sch } = await supabase.from('schools').select('*').eq('id', prof.school_id).single()
       setSchool(sch)

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
@@ -13,7 +13,9 @@ import {
   KeyRound,
   User,
 } from 'lucide-react'
-import { ThemeConfig, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
+import { ThemeConfig, FALLBACK_THEME, hairlineBorder } from '@/components/ScheduleToolbar'
+import BackgroundPattern from '@/components/FractalPatterns'
+import FractalLoader from '@/components/FractalLoader'
 
 type AppShellProps = {
   profile: any
@@ -25,10 +27,16 @@ type AppShellProps = {
 export default function AppShell({ profile, school, theme, children }: AppShellProps) {
   const pathname = usePathname()
   const [adminOpen, setAdminOpen] = useState(true)
+  const [contentKey, setContentKey] = useState(pathname)
 
-  const activeTheme = theme || profile?.theme_config || DEFAULT_THEMES.dark.config
+  // Плавная смена контента при навигации (анимация появления)
+  useEffect(() => {
+    const t = setTimeout(() => setContentKey(pathname), 20)
+    return () => clearTimeout(t)
+  }, [pathname])
 
-  // --- НАЧАЛО ЗАМЕНЫ ---
+  const activeTheme = theme || profile?.theme_config || FALLBACK_THEME
+
   const rolesArr: string[] = Array.isArray(profile?.roles)
     ? profile.roles
     : profile?.role
@@ -49,7 +57,6 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
     : rolesArr.includes('parent')
     ? 'Родитель'
     : 'Ученик'
-  // --- КОНЕЦ ЗАМЕНЫ ---
 
   const fontClass =
     activeTheme.font === 'mono'
@@ -57,6 +64,8 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
       : activeTheme.font === 'serif'
       ? 'font-serif'
       : 'font-sans'
+
+  const hair = hairlineBorder(activeTheme.bg)
 
   const adminLinks = [
     {
@@ -81,34 +90,42 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
 
   const isScheduleActive = pathname === '/schedule'
   const isProfileActive = pathname === '/profile'
-  const isAdminSectionActive = pathname.startsWith('/school')
+  const isAdminSectionActive = adminLinks.some((item) =>
+    item.activePaths.some((p) => pathname.startsWith(p))
+  )
 
   return (
     <div
-      className={`min-h-screen flex flex-col md:flex-row transition-colors duration-200 ${fontClass}`}
+      className={`relative min-h-screen flex flex-col md:flex-row ${fontClass}`}
       style={{
         backgroundColor: activeTheme.bg,
         color: activeTheme.text,
+        transition: 'background-color 0.3s ease, color 0.3s ease',
         ['--app-bg' as any]: activeTheme.bg,
         ['--app-card' as any]: activeTheme.card,
         ['--app-accent' as any]: activeTheme.accent,
+        ['--accent' as any]: activeTheme.accent,
         ['--app-text' as any]: activeTheme.text,
+        ['--app-hairline' as any]: hair,
       }}
     >
-      {/* БОКОВАЯ ПАНЕЛЬ (ПК И ПЛАНШЕТ) */}
+      {/* Минималистичный фоновый паттерн (как в Telegram) */}
+      <BackgroundPattern pattern={activeTheme.pattern} color={activeTheme.text} />
+
+      {/* БОКОВАЯ ПАНЕЛЬ (ПК И ПЛАНШЕТ) — лёгкая, в цвет фона, без визуальной тяжести */}
       <aside
-        className="no-print hidden md:flex md:w-64 shrink-0 flex-col justify-between border-r p-4"
-        style={{
-          backgroundColor: activeTheme.card,
-          borderColor: 'rgba(148, 163, 184, 0.2)',
-        }}
+        className="no-print hidden md:flex md:w-60 lg:w-64 shrink-0 flex-col justify-between p-3.5"
+        style={{ borderRight: `1px solid ${hair}` }}
       >
-        <div className="space-y-6">
+        <div className="space-y-5">
           {/* Логотип и школа */}
-          <Link href="/schedule" className="flex items-center gap-2.5 group">
+          <Link href="/schedule" className="flex items-center gap-2.5 group px-1.5 pt-1">
             <div
-              className="w-8 h-8 rounded-xl flex items-center justify-center font-black text-base text-white shrink-0"
-              style={{ backgroundColor: activeTheme.accent }}
+              className="w-9 h-9 rounded-xl flex items-center justify-center font-black text-base text-white shrink-0 transition-transform duration-300 group-hover:scale-105"
+              style={{
+                background: `linear-gradient(135deg, ${activeTheme.accent}, ${activeTheme.accent}CC)`,
+                boxShadow: `0 6px 16px -8px ${activeTheme.accent}`,
+              }}
             >
               Ф
             </div>
@@ -121,13 +138,14 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
           </Link>
 
           {/* Главное меню */}
-          <nav className="space-y-1.5">
+          <nav className="space-y-1">
             <Link
               href="/schedule"
-              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition"
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 hover:brightness-95"
               style={{
                 backgroundColor: isScheduleActive ? activeTheme.accent : 'transparent',
                 color: isScheduleActive ? '#ffffff' : activeTheme.text,
+                boxShadow: isScheduleActive ? `0 6px 16px -8px ${activeTheme.accent}` : 'none',
               }}
             >
               <Calendar className="w-4 h-4 shrink-0" />
@@ -139,21 +157,30 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
                 <button
                   type="button"
                   onClick={() => setAdminOpen(!adminOpen)}
-                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold hover:bg-black/20 opacity-85 transition"
+                  className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold opacity-85 transition-colors duration-200"
+                  style={{
+                    backgroundColor: isAdminSectionActive ? `${activeTheme.text}0A` : 'transparent',
+                  }}
+                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = `${activeTheme.text}0D`)}
+                  onMouseLeave={(e) =>
+                    (e.currentTarget.style.backgroundColor = isAdminSectionActive
+                      ? `${activeTheme.text}0A`
+                      : 'transparent')
+                  }
                 >
                   <span className="flex items-center gap-2.5">
                     <Wrench className="w-4 h-4 shrink-0" />
                     <span>Управление школой</span>
                   </span>
                   {adminOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5 opacity-70" />
+                    <ChevronDown className="w-3.5 h-3.5 opacity-70 transition-transform duration-200" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+                    <ChevronRight className="w-3.5 h-3.5 opacity-70 transition-transform duration-200" />
                   )}
                 </button>
 
                 {adminOpen && (
-                  <div className="space-y-0.5 mt-1 pl-2">
+                  <div className="space-y-0.5 mt-1 pl-2 ml-3.5 border-l" style={{ borderColor: hair }}>
                     {adminLinks.map((item) => {
                       const Icon = item.icon
                       const active = item.activePaths.some((p) => pathname.startsWith(p))
@@ -161,11 +188,17 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
                         <Link
                           key={item.href}
                           href={item.href}
-                          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition"
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium transition-all duration-200"
                           style={{
-                            backgroundColor: active ? activeTheme.accent : 'transparent',
-                            color: active ? '#ffffff' : activeTheme.text,
-                            opacity: active ? 1 : 0.75,
+                            backgroundColor: active ? `${activeTheme.accent}1F` : 'transparent',
+                            color: active ? activeTheme.accent : activeTheme.text,
+                            opacity: active ? 1 : 0.7,
+                          }}
+                          onMouseEnter={(e) => {
+                            if (!active) e.currentTarget.style.backgroundColor = `${activeTheme.text}0A`
+                          }}
+                          onMouseLeave={(e) => {
+                            if (!active) e.currentTarget.style.backgroundColor = 'transparent'
                           }}
                         >
                           <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -181,25 +214,34 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
         </div>
 
         {/* ЕДИНСТВЕННАЯ КНОПКА ПРОФИЛЯ ВНИЗУ ПАНЕЛИ */}
-        <div className="pt-4 border-t" style={{ borderColor: 'rgba(148, 163, 184, 0.2)' }}>
+        <div className="pt-3.5 border-t" style={{ borderColor: hair }}>
           <Link
             href="/profile"
-            className="w-full flex items-center gap-3 p-2.5 rounded-xl text-left transition hover:bg-black/20"
+            className="w-full flex items-center gap-3 p-2.5 rounded-2xl text-left transition-all duration-200"
             style={{
-              backgroundColor: isProfileActive ? activeTheme.accent : 'transparent',
-              color: isProfileActive ? '#ffffff' : activeTheme.text,
+              backgroundColor: isProfileActive ? `${activeTheme.accent}1F` : 'transparent',
+              color: isProfileActive ? activeTheme.accent : activeTheme.text,
+            }}
+            onMouseEnter={(e) => {
+              if (!isProfileActive) e.currentTarget.style.backgroundColor = `${activeTheme.text}0A`
+            }}
+            onMouseLeave={(e) => {
+              if (!isProfileActive) e.currentTarget.style.backgroundColor = 'transparent'
             }}
           >
             <div
               className="w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm shrink-0 text-white"
               style={{
-                backgroundColor: isProfileActive ? 'rgba(0,0,0,0.25)' : activeTheme.accent,
+                background: `linear-gradient(135deg, ${activeTheme.accent}, ${activeTheme.accent}BB)`,
+                boxShadow: `0 4px 12px -6px ${activeTheme.accent}`,
               }}
             >
               {displayName[0]?.toUpperCase() || 'П'}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-xs font-bold truncate">{displayName}</div>
+              <div className="text-xs font-bold truncate" style={{ color: activeTheme.text }}>
+                {displayName}
+              </div>
               <div className="text-[10px] opacity-70 truncate">{roleTitle} • Настройки</div>
             </div>
           </Link>
@@ -207,53 +249,112 @@ export default function AppShell({ profile, school, theme, children }: AppShellP
       </aside>
 
       {/* РАБОЧАЯ ОБЛАСТЬ */}
-      <main className="flex-1 p-4 md:p-6 pb-24 md:pb-6 overflow-x-hidden max-w-[1500px] w-full mx-auto">
-        {children}
+      <main className="relative z-10 flex-1 p-4 md:p-6 pb-24 md:pb-8 overflow-x-hidden max-w-[1500px] w-full mx-auto">
+        <div key={contentKey} className="app-content-enter">
+          {children}
+        </div>
       </main>
 
-      {/* НИЖНЯЯ ПАНЕЛЬ НАВИГАЦИИ (ТЕЛЕФОН) */}
+      {/* НИЖНЯЯ ПАНЕЛЬ НАВИГАЦИИ (ТЕЛЕФОН) — матовое стекло в стиле Telegram/iOS */}
       <nav
-        className="no-print md:hidden fixed bottom-0 inset-x-0 border-t px-2 py-2 flex items-center justify-around gap-1 z-40 overflow-x-auto no-scrollbar"
+        className="no-print md:hidden fixed bottom-0 inset-x-0 z-40 flex items-stretch justify-around gap-1 px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] overflow-x-auto no-scrollbar backdrop-blur-md"
         style={{
-          backgroundColor: activeTheme.card,
-          borderColor: 'rgba(148, 163, 184, 0.2)',
+          backgroundColor: `${activeTheme.card}D9`,
+          borderTop: `1px solid ${hair}`,
+          boxShadow: '0 -8px 24px -16px rgba(0,0,0,0.25)',
         }}
       >
-        <Link
+        <MobileTab
           href="/schedule"
-          className="flex flex-col items-center gap-0.5 text-[10px] font-semibold px-2 shrink-0"
-          style={{ color: isScheduleActive ? activeTheme.accent : activeTheme.text, opacity: isScheduleActive ? 1 : 0.65 }}
-        >
-          <Calendar className="w-4 h-4" />
-          <span>Расписание</span>
-        </Link>
+          label="Расписание"
+          icon={Calendar}
+          active={isScheduleActive}
+          accent={activeTheme.accent}
+          textColor={activeTheme.text}
+        />
 
         {isStaff &&
           adminLinks.map((item) => {
-            const Icon = item.icon
             const active = item.activePaths.some((p) => pathname.startsWith(p))
             return (
-              <Link
+              <MobileTab
                 key={item.href}
                 href={item.href}
-                className="flex flex-col items-center gap-0.5 text-[10px] font-semibold px-2 shrink-0"
-                style={{ color: active ? activeTheme.accent : activeTheme.text, opacity: active ? 1 : 0.65 }}
-              >
-                <Icon className="w-4 h-4" />
-                <span>{item.label.split(' ')[0]}</span>
-              </Link>
+                label={item.label.split(' ')[0]}
+                icon={item.icon}
+                active={active}
+                accent={activeTheme.accent}
+                textColor={activeTheme.text}
+              />
             )
           })}
 
-        <Link
+        <MobileTab
           href="/profile"
-          className="flex flex-col items-center gap-0.5 text-[10px] font-semibold px-2 shrink-0"
-          style={{ color: isProfileActive ? activeTheme.accent : activeTheme.text, opacity: isProfileActive ? 1 : 0.65 }}
-        >
-          <User className="w-4 h-4" />
-          <span>Профиль</span>
-        </Link>
+          label="Профиль"
+          icon={User}
+          active={isProfileActive}
+          accent={activeTheme.accent}
+          textColor={activeTheme.text}
+        />
       </nav>
+    </div>
+  )
+}
+
+/** Вкладка нижней мобильной навигации с плавным выделением активной */
+function MobileTab({
+  href,
+  label,
+  icon: Icon,
+  active,
+  accent,
+  textColor,
+}: {
+  href: string
+  label: string
+  icon: any
+  active: boolean
+  accent: string
+  textColor: string
+}) {
+  return (
+    <Link
+      href={href}
+      className="relative flex flex-col items-center gap-0.5 text-[10px] font-semibold px-2.5 py-1.5 rounded-2xl shrink-0 min-w-[64px] transition-all duration-200 active:scale-95"
+      style={{
+        color: active ? accent : textColor,
+        opacity: active ? 1 : 0.6,
+        backgroundColor: active ? `${accent}1A` : 'transparent',
+      }}
+    >
+      <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.4 : 2} />
+      <span>{label}</span>
+      {/* Индикатор активной вкладки */}
+      <span
+        className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 h-[3px] rounded-full transition-all duration-300"
+        style={{ backgroundColor: accent, width: active ? 16 : 0 }}
+      />
+    </Link>
+  )
+}
+
+/** Полноэкранная заглушка загрузки с фирменным фрактал-лоадером */
+export function FullScreenLoader({
+  label = 'Загрузка...',
+  theme,
+}: {
+  label?: string
+  theme?: ThemeConfig
+}) {
+  const t = theme || FALLBACK_THEME
+  return (
+    <div
+      className="min-h-screen flex flex-col items-center justify-center gap-4"
+      style={{ backgroundColor: t.bg, color: t.text, ['--accent' as any]: t.accent }}
+    >
+      <FractalLoader size={56} />
+      <div className="text-xs font-medium tracking-wide opacity-60 select-none">{label}</div>
     </div>
   )
 }

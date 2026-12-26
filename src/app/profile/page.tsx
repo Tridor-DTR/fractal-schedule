@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import AppShell from '@/components/AppShell'
-import { ThemeConfig, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
+import AppShell, { FullScreenLoader } from '@/components/AppShell'
+import { ThemeConfig, FALLBACK_THEME, PATTERNS, themeEmoji, hairlineBorder, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
 
 export default function ProfilePage() {
   const supabase = createClient()
@@ -22,7 +22,7 @@ export default function ProfilePage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [passMsg, setPassMsg] = useState('')
 
-  const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEMES.dark.config)
+  const [theme, setTheme] = useState<ThemeConfig>(FALLBACK_THEME)
   const [notifications, setNotifications] = useState({
     overrides: true,
     bells: true,
@@ -49,7 +49,7 @@ export default function ProfilePage() {
     setProfile(prof)
     setDisplayName(prof.display_name || prof.full_name || '')
     if (prof.theme_config && prof.theme_config.bg) {
-      setTheme({ ...DEFAULT_THEMES.dark.config, ...prof.theme_config })
+      setTheme({ ...FALLBACK_THEME, ...prof.theme_config })
     }
     if (prof.notification_settings) {
       setNotifications({ ...notifications, ...prof.notification_settings })
@@ -166,14 +166,7 @@ export default function ProfilePage() {
   }
 
   if (loading) {
-    return (
-      <div
-        className="min-h-screen flex items-center justify-center"
-        style={{ backgroundColor: theme.bg, color: theme.text }}
-      >
-        Загрузка профиля...
-      </div>
-    )
+    return <FullScreenLoader label="Загрузка профиля..." theme={theme} />
   }
 
   const rolesArr: string[] = Array.isArray(profile?.roles) ? profile.roles : []
@@ -394,24 +387,83 @@ export default function ProfilePage() {
         {/* Блок 4: Оформление и цветовая схема */}
         <div
           className="border rounded-2xl p-5 space-y-4 text-xs"
-          style={{ backgroundColor: theme.card, borderColor: 'rgba(148,163,184,0.2)' }}
+          style={{ backgroundColor: theme.card, borderColor: hairlineBorder(theme.bg) }}
         >
           <div className="font-bold text-sm">Оформление и цветовая схема</div>
 
-          <div className="flex flex-wrap gap-2">
-            {Object.entries(DEFAULT_THEMES).map(([k, item]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={async () => {
-                  setTheme(item.config)
-                  await saveProfilePatch({ theme_config: item.config })
-                }}
-                className="px-3 py-1.5 rounded-xl bg-black/25 border border-slate-500/25 hover:opacity-85"
-              >
-                {item.name}
-              </button>
-            ))}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {Object.entries(DEFAULT_THEMES).map(([k, item]) => {
+              const active =
+                theme.bg.toLowerCase() === item.config.bg.toLowerCase() &&
+                theme.accent.toLowerCase() === item.config.accent.toLowerCase()
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={async () => {
+                    const next = { ...theme, ...item.config }
+                    setTheme(next)
+                    await saveProfilePatch({ theme_config: next })
+                  }}
+                  className={`text-left rounded-2xl border p-3 transition-all duration-200 hover:-translate-y-0.5 ${
+                    active ? 'ring-2' : ''
+                  }`}
+                  style={{
+                    backgroundColor: item.config.bg,
+                    color: item.config.text,
+                    borderColor: hairlineBorder(item.config.bg),
+                    ['--tw-ring-color' as any]: item.config.accent,
+                  }}
+                >
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <span>{themeEmoji(item.name)}</span>
+                    <span className="truncate">{item.name}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 mt-2.5">
+                    <span
+                      className="w-5 h-5 rounded-full border border-black/10"
+                      style={{ backgroundColor: item.config.accent }}
+                    />
+                    <span
+                      className="w-5 h-5 rounded-full border border-black/10"
+                      style={{ backgroundColor: item.config.card }}
+                    />
+                    <span
+                      className="w-5 h-5 rounded-full border border-black/10"
+                      style={{ backgroundColor: item.config.text, opacity: 0.85 }}
+                    />
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+
+          <div>
+            <div className="opacity-70 mb-1.5">Фоновый узор (как в Telegram)</div>
+            <div className="flex flex-wrap gap-2">
+              {PATTERNS.map((p) => {
+                const active = (theme.pattern || 'none') === p.id
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={async () => {
+                      const next = { ...theme, pattern: p.id }
+                      setTheme(next)
+                      await saveProfilePatch({ theme_config: next })
+                    }}
+                    className="px-3 py-1.5 rounded-xl border font-semibold transition-all duration-200"
+                    style={{
+                      borderColor: active ? theme.accent : hairlineBorder(theme.bg),
+                      backgroundColor: active ? `${theme.accent}1F` : `${theme.text}08`,
+                      color: active ? theme.accent : theme.text,
+                    }}
+                  >
+                    {p.name}
+                  </button>
+                )
+              })}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

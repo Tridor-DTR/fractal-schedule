@@ -2,7 +2,11 @@
 
 import { useState } from 'react'
 import { Filter, Palette, Plus, Trash2, EyeOff, Sun, Moon, RotateCcw } from 'lucide-react'
+import { PATTERNS, type PatternId } from './FractalPatterns'
 import { FilterCondition, FilterField } from '@/lib/filterEngine'
+
+export { PATTERNS }
+export type { PatternId }
 
 export type ThemeConfig = {
   bg: string
@@ -10,21 +14,51 @@ export type ThemeConfig = {
   accent: string
   text: string
   font: 'sans' | 'mono' | 'serif'
+  pattern?: PatternId
 }
 
+// Тема по умолчанию для новых пользователей — светлая «Telegram Sky»
+export const DEFAULT_THEME_ID = 'sky'
+
 export const DEFAULT_THEMES: Record<string, { name: string; config: ThemeConfig }> = {
-  dark: {
-    name: 'Космос (Тёмная)',
-    config: { bg: '#020617', card: '#0f172a', accent: '#6366f1', text: '#f1f5f9', font: 'sans' },
+  sky: {
+    name: 'Telegram Sky',
+    config: { bg: '#F4F7FB', card: '#FFFFFF', accent: '#0EA5E9', text: '#0F172A', font: 'sans' },
   },
-  light: {
-    name: 'Дневная (Светлая)',
-    config: { bg: '#f8fafc', card: '#ffffff', accent: '#4f46e5', text: '#0f172a', font: 'sans' },
+  graphite: {
+    name: 'Ночной графит',
+    config: { bg: '#0F1117', card: '#171A23', accent: '#38BDF8', text: '#F1F5F9', font: 'sans' },
+  },
+  neon: {
+    name: 'Неон (Киберпанк)',
+    config: { bg: '#090A10', card: '#11131F', accent: '#00F0FF', text: '#E2F5FF', font: 'sans' },
   },
   emerald: {
     name: 'Изумруд',
     config: { bg: '#022c22', card: '#064e3b', accent: '#10b981', text: '#ecfdf5', font: 'sans' },
   },
+}
+
+/** Тема приложения по умолчанию (используется вместо удалённой тёмной «Космос») */
+export const FALLBACK_THEME: ThemeConfig = DEFAULT_THEMES[DEFAULT_THEME_ID].config
+
+/** Иконка для названия темы в списках пресетов */
+export function themeEmoji(name: string): string {
+  if (/sky|дневн|светл/i.test(name)) return '☀️'
+  if (/неон|cyber|кибер/i.test(name)) return '⚡'
+  if (/изумруд|emerald/i.test(name)) return '🌿'
+  return '🌙'
+}
+
+/** Тонкая полупрозрачная рамка карточек в стиле Telegram/Linear (адаптивна к светлым темам) */
+export function hairlineBorder(bg: string): string {
+  const hex = (bg || '').replace('#', '')
+  if (hex.length !== 6) return 'rgba(255, 255, 255, 0.08)'
+  const r = parseInt(hex.slice(0, 2), 16)
+  const g = parseInt(hex.slice(2, 4), 16)
+  const b = parseInt(hex.slice(4, 6), 16)
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+  return lum > 0.55 ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.08)'
 }
 
 type Props = {
@@ -229,13 +263,36 @@ export default function ScheduleToolbar({
               <button
                 key={key}
                 type="button"
-                onClick={() => onSaveTheme(item.config)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border border-white/15 bg-black/20 hover:bg-black/30"
+                onClick={() => onSaveTheme({ ...theme, ...item.config })}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition hover:opacity-85"
+                style={{ borderColor: hairlineBorder(theme.bg), backgroundColor: `${theme.text}14` }}
               >
-                {key === 'light' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                {(key === 'sky' || key === 'light') ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
                 {item.name}
               </button>
             ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider opacity-75 mr-2">Фон-паттерн:</span>
+            {PATTERNS.map((p) => {
+              const active = (theme.pattern || 'none') === p.id
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onSaveTheme({ ...theme, pattern: p.id })}
+                  className="px-3 py-1.5 rounded-xl text-xs font-medium border transition hover:opacity-90"
+                  style={{
+                    borderColor: active ? theme.accent : hairlineBorder(theme.bg),
+                    backgroundColor: active ? theme.accent : `${theme.text}10`,
+                    color: active ? '#ffffff' : theme.text,
+                  }}
+                >
+                  {p.name}
+                </button>
+              )
+            })}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">

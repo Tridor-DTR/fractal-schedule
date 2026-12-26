@@ -3,10 +3,10 @@
 import React, { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import AppShell from '@/components/AppShell'
+import AppShell, { FullScreenLoader } from '@/components/AppShell'
 import CardsManagerTab from '@/components/CardsManagerTab'
 import AutoGeneratorModal from '@/components/AutoGeneratorModal'
-import { ThemeConfig, DEFAULT_THEMES } from '@/components/ScheduleToolbar'
+import { ThemeConfig, FALLBACK_THEME } from '@/components/ScheduleToolbar'
 
 const DAYS = [
   { id: 1, label: 'Понедельник', short: 'Пн' },
@@ -33,7 +33,7 @@ export default function ScheduleBuilderPage() {
   const [profile, setProfile] = useState<any>(null)
   const [school, setSchool] = useState<any>(null)
   const [schoolId, setSchoolId] = useState<string | null>(null)
-  const [theme, setTheme] = useState<ThemeConfig>(DEFAULT_THEMES.dark.config)
+  const [theme, setTheme] = useState<ThemeConfig>(FALLBACK_THEME)
 
   // Главные вкладки конструктора
   const [builderTab, setBuilderTab] = useState<'main' | 'date_changes' | 'cards'>('main')
@@ -196,7 +196,7 @@ export default function ScheduleBuilderPage() {
 
       setProfile(prof)
       if (prof.theme_config?.bg) {
-        setTheme({ ...DEFAULT_THEMES.dark.config, ...prof.theme_config })
+        setTheme({ ...FALLBACK_THEME, ...prof.theme_config })
       }
       const { data: sch } = await supabase.from('schools').select('*').eq('id', prof.school_id).single()
       setSchool(sch)
